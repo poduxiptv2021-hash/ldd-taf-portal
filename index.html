@@ -1193,9 +1193,7 @@
           if (!(amount >= 0)) { toast('Please enter a valid amount'); return; }
           if (btn) btn.disabled = true;
           try {
-            if (!all.length) throw new Error('Budgets can be saved once at least one application exists.');
-            // TAP-03 looks up an application before its Switch, so send any existing application id (it is not used by budgetSave)
-            await callFlow(ENV.flows.action, { action: 'budgetSave', id: all[0].id, department: dept, year: budYear, amount });
+            await callFlow(ENV.flows.read, { action: 'budgetSave', department: dept, year: budYear, amount });
             const i = BUDGETS.findIndex(b => deptKey(b.department) === deptKey(dept) && String(b.year) === budYear);
             if (i >= 0) BUDGETS[i].amount = amount; else BUDGETS.push({ department: dept, year: budYear, amount });
             toast('Budget saved for ' + dept); drawBudgets();
