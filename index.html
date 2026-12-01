@@ -382,8 +382,8 @@
     const deptKey = v => orgNorm(v);
     async function ensureBudgets(force) {
       if (BUDGETS_LOADED && !force) return;
-      try { const d = await callFlow(ENV.flows.read, { action: 'budgets' }); BUDGETS = (d.budgets || []).map(b => ({ department: String(b.department || '').trim(), year: String(b.year || ''), amount: Number(b.amount) || 0 })); BUDGETS_LOADED = true; }
-      catch (err) { console.warn('Department budgets not available yet', err); BUDGETS = BUDGETS || []; }
+      try { const d = await callFlow(ENV.flows.read, { action: 'budgets' }); const arr = Array.isArray(d) ? d : (d.budgets || d.value || []); BUDGETS = arr.map(b => ({ department: String(b.department || b.Title || '').trim(), year: String(b.year || b.BudgetYear || ''), amount: Number(b.amount != null ? b.amount : b.AllocatedBudget) || 0 })); BUDGETS_LOADED = true; }
+      catch (err) { console.warn('Department budgets not available', err); BUDGETS = BUDGETS || []; try { toast('Could not load department budgets: ' + (err.message || 'unknown error')); } catch (e) {} }
     }
     function budgetFor(dept, year) { const b = BUDGETS.find(r => deptKey(r.department) === deptKey(dept) && String(r.year) === String(year)); return b ? b.amount : 0; }
     function apps() { return APPS; }
