@@ -253,6 +253,7 @@
 
     // In-memory data. The real data lives in SharePoint and is read/written only through Power Automate.
     let FINAL_APPROVERS = [];   // [{ key, label }]  loaded from the FinalApprovers list (emails stay server-side)
+    let BUDGETS = [], BUDGETS_LOADED = false;   // [{ department, year, amount }] from the DepartmentBudgets list
     let APPS = [];              // cache of the last list / detail responses
     let msalApp = null;
     let renderSeq = 0;
@@ -370,6 +371,21 @@
         throw err;
       } finally { clearTimeout(timer); }
     }
+    const ORG_PHB = 'Pelaburan Hartanah Berhad';
+    const ORG_COMPANIES = [ORG_PHB, 'PHB Asset Management Berhad', 'PHB Property Ventures Berhad', 'PHB Facility Management Berhad'];
+    const ORG_DEPARTMENTS = ['Legal Department', 'Company Secretarial Department', 'Human Resource Department', 'Learning & Development Department', 'Corporate Administration Department', 'Finance Department', 'Contracts & Procurement Management Department', 'Information Technology Department', 'Corporate Strategy Department', 'Corporate Communications Department', 'Quality Management and Corporate Sustainability Department', 'Investment Department', 'Property Development Department', 'Portfolio Management Department', 'Research Unit', 'Risk, Compliance & Integrity Management Department', 'Integrity and Governance Unit', 'Internal Audit Department', 'Corporate Security Department'];
+    const orgNorm = v => String(v || '').toLowerCase().replace(/&/g, 'and').replace(/\s+/g, ' ').trim();
+    // PHB staff pick a department from the list; staff of the other companies use the company name as the department
+    const orgDepartments = company => company === ORG_PHB ? ORG_DEPARTMENTS : (company ? [company] : []);
+    const orgMatchCompany = v => { const n = orgNorm(v); return n ? (ORG_COMPANIES.find(c => orgNorm(c) === n) || ORG_COMPANIES.find(c => orgNorm(c).includes(n) || n.includes(orgNorm(c))) || '') : ''; };
+    const orgMatchDept = (v, company) => orgDepartments(company).find(d => orgNorm(d) === orgNorm(v)) || '';
+    const deptKey = v => orgNorm(v);
+    async function ensureBudgets(force) {
+      if (BUDGETS_LOADED && !force) return;
+      try { const d = await callFlow(ENV.flows.read, { action: 'budgets' }); BUDGETS = (d.budgets || []).map(b => ({ department: String(b.department || '').trim(), year: String(b.year || ''), amount: Number(b.amount) || 0 })); BUDGETS_LOADED = true; }
+      catch (err) { console.warn('Department budgets not available yet', err); BUDGETS = BUDGETS || []; }
+    }
+    function budgetFor(dept, year) { const b = BUDGETS.find(r => deptKey(r.department) === deptKey(dept) && String(r.year) === String(year)); return b ? b.amount : 0; }
     function apps() { return APPS; }
     function saveApps() { /* nothing to save locally: data is stored in SharePoint through Power Automate */ }
     function showLoading(message = 'Loading...') {
@@ -456,12 +472,13 @@
         else if (r === 'applicant') { showLoading(); await refreshApps(); if (seq !== renderSeq) return; applicantHome(); }
         else if (r === 'new') applicationForm();
         else if (r === 'edit') { showLoading(); await loadApplication(currentId()); if (seq !== renderSeq) return; applicationForm(currentId()); }
-        else if (r === 'admin') { showLoading(); await refreshApps(); if (seq !== renderSeq) return; adminList(); }
+        else if (r === 'admin') { showLoading(); await Promise.all([refreshApps(), ensureBudgets()]); if (seq !== renderSeq) return; adminList(); }
         else if (r === 'detail') {
           showLoading();
           const needApprovers = session.role === 'ldHead' && !FINAL_APPROVERS.length;
           const [, approverData] = await Promise.all([
             loadApplication(currentId()),
+            session.role !== 'applicant' ? ensureBudgets() : null,
             needApprovers ? callFlow(ENV.flows.read, { action: 'approvers' }) : null
           ]);
           if (approverData) FINAL_APPROVERS = approverData.approvers || [];
@@ -616,7 +633,7 @@
       const nm = o => String((o.participant && o.participant.name) || '').replace(/\s+/g, ' ').trim().toLowerCase();
       const en = o => String((o.participant && o.participant.employeeNo) || '').trim().toLowerCase();
       const same = o => (nm(o) && nm(o) === nm(x)) || (en(o) && en(o) === en(x));
-      const dep = o => String((o.participant && o.participant.department) || '').trim().toLowerCase();
+      const dep = o => deptKey(o.participant && o.participant.department);
       const earlier = apps().filter(o => o.id !== x.id && countsHours(o) && String(o.created || '') <= String(x.created || ''));
       const byNewest = (a, c) => String(c.created || '').localeCompare(String(a.created || ''));
       const mine = earlier.filter(same).sort(byNewest);
@@ -631,7 +648,7 @@
         if (a) { out.achievedHours = Number(a.ld.achievedHours); out._src = a.id; filled = true; }
       }
       const mx = (arr, f) => Math.max(0, ...arr.map(o => Number(f(o)) || 0));
-      if (!Number(l.approvedBudget)) { const v = mx(dept, o => o.ld && o.ld.approvedBudget); if (v) { out.approvedBudget = v; filled = true; } }
+      if (!Number(l.approvedBudget)) { const v = budgetFor(x.participant && x.participant.department, yr(x)) || mx(dept, o => o.ld && o.ld.approvedBudget); if (v) { out.approvedBudget = v; filled = true; } }
       if (!Number(l.expensesToDate)) { const v = dept.reduce((t, o) => t + total(o.program || {}), 0); if (v) { out.expensesToDate = v; filled = true; } }
       if (filled) { delete out.balance; delete out.balanceHours; out._auto = true; }
       return out;
@@ -771,8 +788,8 @@
                 ${field('Full Name', 'pName', u.name, 'text', true)}
                 ${field('Employee No (optional)', 'empNo', u.employeeNo)}
                 ${field('Position', 'position', u.position)}
-                ${field('Company', 'company', u.company)}
-                ${field('Department / Unit', 'department', u.department)}
+                <div class="field"><label for="company">Company</label><select id="company" class="text-sm" required><option value="">Select company</option>${ORG_COMPANIES.map(c => `<option>${c}</option>`).join('')}</select></div>
+                <div class="field"><label for="department">Department / Unit</label><select id="department" class="text-sm" required></select></div>
               </div>
             </section>
             
@@ -835,6 +852,19 @@
           </form>
         </div>
       `;
+      (function initOrgFields() {
+        const cs = $('#company'), ds = $('#department');
+        const fill = (company, pref) => {
+          const list = orgDepartments(company), sel = orgMatchDept(pref, company);
+          const legacy = pref && !sel && company ? String(pref) : '';
+          ds.innerHTML = `<option value="">${company ? 'Select department' : 'Select company first'}</option>` + list.map(d => `<option>${d}</option>`).join('') + (legacy ? `<option>${legacy.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))}</option>` : '');
+          ds.value = sel || (list.length === 1 ? list[0] : legacy);
+        };
+        const pc = isEdit ? existingParticipant.company : u.company, pd = isEdit ? existingParticipant.department : u.department;
+        cs.value = orgMatchCompany(pc);
+        fill(cs.value, pd);
+        cs.onchange = () => fill(cs.value, '');
+      })();
       if (isEdit) {
         const values = {
           pName: existingParticipant.name, empNo: existingParticipant.employeeNo, position: existingParticipant.position,
@@ -964,7 +994,7 @@
               </div>
             </div>
           </div>
-          <div class="flex gap-2 mb-6"><button type="button" id="tabAppsBtn">Applications</button><button type="button" id="tabKpiBtn">Department KPIs</button></div>
+          <div class="flex gap-2 mb-6"><button type="button" id="tabAppsBtn">Applications</button><button type="button" id="tabKpiBtn">Department KPIs</button><button type="button" id="tabBudgetBtn">Department Budgets</button></div>
           <div id="tabApps">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
             <div class="card stat-card">
@@ -996,6 +1026,7 @@
           <div id="pager" class="flex flex-wrap items-center justify-between gap-3 mt-4 text-xs text-on-surface-variant"></div>
           </div>
           <div id="tabKpi" style="display:none"></div>
+          <div id="tabBudget" style="display:none"></div>
         </div>`;
       const view = { page: 1 };
       const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -1129,19 +1160,64 @@
           document.body.appendChild(link); link.click(); link.remove();
         };
       }
+      let budYear = String(new Date().getFullYear());
+      function drawBudgets() {
+        const rm = v => 'RM ' + Number(v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const th = 'padding:10px 12px;text-align:left;font-size:10px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap', td = 'padding:10px 12px;font-size:13px;border-top:1px solid #d6eaaf;white-space:nowrap';
+        const yrs = [...new Set([...years, ...BUDGETS.map(b => b.year), String(new Date().getFullYear()), String(new Date().getFullYear() + 1)].filter(Boolean))].sort().reverse();
+        const names = {}; [...ORG_DEPARTMENTS, ...ORG_COMPANIES.slice(1)].forEach(d => { names[deptKey(d)] = d; });
+        all.forEach(x => { const d = deptOf(x).trim(); if (d && !names[deptKey(d)]) names[deptKey(d)] = d; });
+        BUDGETS.forEach(b => { if (!names[deptKey(b.department)]) names[deptKey(b.department)] = b.department; });
+        const rows = Object.values(names).map(d => {
+          const used = all.filter(x => deptKey(deptOf(x)) === deptKey(d) && startOf(x).slice(0, 4) === budYear && countsHours(x)).reduce((t, x) => t + total(x.program || {}), 0);
+          const amt = budgetFor(d, budYear), left = amt - used;
+          return { d, used, amt, left };
+        });
+        const TOT = rows.reduce((t, r) => t + r.amt, 0), USED = rows.reduce((t, r) => t + r.used, 0);
+        $('#tabBudget').innerHTML = `
+          <div class="card mb-4 !p-4"><div class="flex flex-wrap items-end gap-4">
+            <label class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Budget year<select id="budYear" class="btn py-2 px-3 text-xs h-[40px] bg-white !border !border-[#d6eaaf] !rounded-[4px] shadow-none" style="display:block;margin-top:4px;width:140px;padding-right:36px">${yrs.map(y => `<option ${y === budYear ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+            <p class="text-xs text-on-surface-variant" style="max-width:640px">Enter each department's allocated training budget for the year. When L&amp;D Staff reviews an application, Allocated Budget is filled in from here and Utilized to Date is the cost of the department's other applications, so the balance is always up to date.</p>
+          </div></div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+            <div class="card stat-card"><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">Total allocated</span><strong class="text-2xl font-extrabold text-primary">${rm(TOT)}</strong></div>
+            <div class="card stat-card"><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">Utilized to date</span><strong class="text-2xl font-extrabold text-primary">${rm(USED)}</strong></div>
+            <div class="card stat-card"><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">Balance</span><strong class="text-2xl font-extrabold text-primary">${rm(TOT - USED)}</strong></div>
+          </div>
+          <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:820px"><thead><tr style="color:#4a5d6b"><th style="${th}">Department</th><th style="${th}">Allocated budget (RM)</th><th style="${th}">Utilized to date</th><th style="${th}">Balance</th><th style="${th}"></th></tr></thead><tbody>
+            ${rows.map((r, i) => `<tr><td style="${td};font-weight:700">${escHtml(r.d)}</td><td style="${td}"><input type="number" min="0" step="0.01" value="${r.amt ? r.amt.toFixed(2) : ''}" placeholder="0.00" data-bud-amt="${i}" class="text-sm" style="width:170px;text-align:right"></td><td style="${td}">${rm(r.used)}</td><td style="${td};font-weight:700;color:${r.amt && r.left < 0 ? '#b91c1c' : '#297d53'}">${r.amt ? rm(r.left) : '-'}</td><td style="${td}"><button type="button" class="btn btn-primary h-[34px] px-4 text-xs" data-bud-save="${i}">Save</button></td></tr>`).join('') || `<tr><td colspan="5" style="${td};text-align:center;padding:30px">No departments yet. Add one below.</td></tr>`}
+            <tr style="background:#f6faee"><td style="${td}"><input id="budNewName" list="budDeptList" placeholder="Add department..." class="text-sm" style="width:280px"><datalist id="budDeptList">${[...ORG_DEPARTMENTS, ...ORG_COMPANIES.slice(1)].map(d => `<option value="${escHtml(d)}">`).join('')}</datalist></td><td style="${td}"><input id="budNewAmt" type="number" min="0" step="0.01" placeholder="0.00" class="text-sm" style="width:170px;text-align:right"></td><td style="${td}" colspan="2"></td><td style="${td}"><button type="button" class="btn btn-ghost h-[34px] px-4 text-xs bg-white" id="budAdd">Add</button></td></tr>
+          </tbody></table></div>`;
+        const save = async (dept, amount, btn) => {
+          if (!dept) { toast('Please enter the department name'); return; }
+          if (!(amount >= 0)) { toast('Please enter a valid amount'); return; }
+          if (btn) btn.disabled = true;
+          try {
+            await callFlow(ENV.flows.action, { action: 'budgetSave', department: dept, year: budYear, amount });
+            const i = BUDGETS.findIndex(b => deptKey(b.department) === deptKey(dept) && String(b.year) === budYear);
+            if (i >= 0) BUDGETS[i].amount = amount; else BUDGETS.push({ department: dept, year: budYear, amount });
+            toast('Budget saved for ' + dept); drawBudgets();
+          } catch (err) { toast(err.message || 'Could not save the budget'); if (btn) btn.disabled = false; }
+        };
+        $('#budYear').onchange = e => { budYear = e.target.value; drawBudgets(); };
+        document.querySelectorAll('[data-bud-save]').forEach(b => b.onclick = () => { const i = Number(b.dataset.budSave); save(rows[i].d, parseFloat(document.querySelector(`[data-bud-amt="${i}"]`).value || '0'), b); });
+        $('#budAdd').onclick = () => save($('#budNewName').value.trim(), parseFloat($('#budNewAmt').value || '0'), $('#budAdd'));
+      }
       function showTab(t) {
         sessionStorage.setItem('adminTab', t);
-        $('#tabApps').style.display = t === 'kpi' ? 'none' : '';
+        $('#tabApps').style.display = t === 'apps' ? '' : 'none';
         $('#tabKpi').style.display = t === 'kpi' ? '' : 'none';
-        $('#tabAppsBtn').className = 'btn h-[40px] px-5 text-xs ' + (t === 'kpi' ? 'btn-ghost bg-white' : 'btn-primary');
-        $('#tabKpiBtn').className = 'btn h-[40px] px-5 text-xs ' + (t === 'kpi' ? 'btn-primary' : 'btn-ghost bg-white');
+        $('#tabBudget').style.display = t === 'budget' ? '' : 'none';
+        [['apps', '#tabAppsBtn'], ['kpi', '#tabKpiBtn'], ['budget', '#tabBudgetBtn']].forEach(([k, id]) => { $(id).className = 'btn h-[40px] px-5 text-xs ' + (t === k ? 'btn-primary' : 'btn-ghost bg-white'); });
         if (t === 'kpi') drawKpi();
+        if (t === 'budget') drawBudgets();
       }
       $('#tabAppsBtn').onclick = () => showTab('apps');
       $('#tabKpiBtn').onclick = () => showTab('kpi');
+      $('#tabBudgetBtn').onclick = () => showTab('budget');
       $('#refreshAdminBtn').onclick = () => route('admin');
       draw();
-      showTab(sessionStorage.getItem('adminTab') === 'kpi' ? 'kpi' : 'apps');
+      showTab(['kpi', 'budget'].includes(sessionStorage.getItem('adminTab')) ? sessionStorage.getItem('adminTab') : 'apps');
     }
 
     function bindApplicantEditButtons() {
@@ -1514,7 +1590,7 @@
                 
               </div>
             </div>
-            ${l._auto ? '<p class="text-[11px] text-on-surface-variant mb-4">Auto-filled from earlier applications of the same department. You can still edit the amounts.</p>' : ''}<div class="field mb-6 max-w-[620px]"><label for="budgetType">Budget Source</label><input id="budgetType" type="text" value="${l.budgetType || ''}" class="text-sm"></div>
+            ${l._auto ? '<p class="text-[11px] text-on-surface-variant mb-4">Allocated budget comes from the Department Budgets tab and Utilized to Date from earlier applications of the same department. You can still edit the amounts.</p>' : ''}<div class="field mb-6 max-w-[620px]"><label for="budgetType">Budget Source</label><input id="budgetType" type="text" value="${l.budgetType || ''}" class="text-sm"></div>
             <div class="financial-sheet">
               <div class="financial-row"><span class="financial-label">Allocated Budget (RM)</span><span class="financial-separator">:</span>${currencyField('Allocated Budget (RM)', 'approvedBudget', l.approvedBudget || 0)}</div>
               <div class="financial-row"><span class="financial-label">Utilized to Date (RM)</span><span class="financial-separator">−</span>${currencyField('Utilized to Date (RM)', 'expensesToDate', l.expensesToDate || 0)}</div>
