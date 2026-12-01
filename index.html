@@ -1293,8 +1293,8 @@
         { label: '1. Application Submitted', time: statusTime([/application submitted/i, /resubmitted/i], when(application.created)), email: application.owner },
         { label: '2. Head of Department / Division / Company Approval', time: statusTime([/approved by head of department/i, /hod approved/i]), email: application.initialApprover && application.initialApprover.email },
         { label: '3. L&D Staff Review & Verification', time: statusTime([/verified by l&d staff/i, /forwarded to head of l&d/i]), email: application.ldStaffEmail || '' },
-        { label: '4. Head of L&D Concurrence', time: statusTime([/concurrence given by head of l&d/i]), email: application.ldHeadEmail || '' },
-        { label: `5. Final Approval${application.finalApprover && application.finalApprover.label ? ' - ' + clean(application.finalApprover.label) : ''}`, time: statusTime([/final approved/i, /final approval completed/i, /approved by final approver/i]), email: application.finalApprover && application.finalApprover.email }
+        { label: '4. Head of L&D Concurrence', time: statusTime([/concurrence given by head of l&d/i, /approved by head of l&d/i]), email: application.ldHeadEmail || '' },
+        { label: `5. Final Approval${application.finalApprover && application.finalApprover.label ? ' - ' + clean(application.finalApprover.label) : ''}`, time: statusTime([/final approved/i, /final approval completed/i, /approved by final approver/i, /approved by head of l&d/i]), email: application.finalApprover && application.finalApprover.email }
       ];
       statusRows.forEach((row,index) => {
         const pending = row.time === '-';
@@ -1586,7 +1586,7 @@
       if (!cfg || canonicalStatus(x.status) !== cfg.status) return `<section class="card !bg-white"><p class="text-xs text-on-surface-variant">This application is not currently awaiting action from ${session.label}.</p></section>`;
       const approverSelector = session.role === 'ldHead' ? `
         <div class="field mb-6">
-          <label for="finalApprover">Final Approver</label>
+          <label for="finalApprover">Final Approver <span class="normal-case font-medium tracking-normal">(only needed when sending for further approval)</span></label>
           <select id="finalApprover" class="bg-white text-sm" required>
             <option value="">Select final approver</option>
             ${FINAL_APPROVERS.map(approver => `<option value="${approver.key}" ${x.finalApprover && x.finalApprover.key === approver.key ? 'selected' : ''}>${approver.label}</option>`).join('')}
@@ -1596,11 +1596,12 @@
         </div>` : '';
       return `<section class="card !bg-white border-l-4 border-primary">
         <h2 class="text-lg font-bold mb-2">${cfg.title}</h2>
-        <p class="text-xs text-on-surface-variant mb-5">Complete the required review before continuing the approval process.</p>
+        <p class="text-xs text-on-surface-variant mb-5">${session.role === 'ldHead' ? 'You can approve this application yourself, or select a final approver to approve it in Teams.' : 'Complete the required review before continuing the approval process.'}</p>
         ${approverSelector}
         <div class="flex flex-wrap gap-3">
           ${session.role === 'ldStaff' ? '<button type="button" class="btn btn-ghost" id="saveLdBtn">Save</button>' : ''}
-          <button type="button" class="btn btn-primary" id="${cfg.primaryId}">${cfg.primary}</button>
+          ${session.role === 'ldHead' ? '<button type="button" class="btn btn-primary" id="ldApproveBtn">Approve Application</button>' : ''}
+          <button type="button" class="btn ${session.role === 'ldHead' ? 'btn-ghost' : 'btn-primary'}" id="${cfg.primaryId}">${cfg.primary}</button>
           <button type="button" class="btn btn-ghost border-error text-error" id="workflowReturnBtn">${cfg.secondary}</button>
         </div>
       </section>`;
@@ -1610,7 +1611,7 @@
       const currentStatus = canonicalStatus(x.status);
       const isLdEditor = session.role === 'ldStaff' && currentStatus === 'Pending L&D Review';
       const isLdHeadAction = session.role === 'ldHead' && currentStatus === 'Pending Head of L&D Concurrence';
-      const actionButtons = () => document.querySelectorAll('#saveLdBtn, #ldVerifyBtn, #ldConcurBtn, #workflowReturnBtn');
+      const actionButtons = () => document.querySelectorAll('#saveLdBtn, #ldVerifyBtn, #ldConcurBtn, #ldApproveBtn, #workflowReturnBtn');
 
       async function runAction(payload, doneMessage) {
         actionButtons().forEach(b => b.disabled = true);
@@ -1644,6 +1645,11 @@
           const approver = pickApprover();
           if (!approver) return;
           runAction({ action: 'headConcur', finalApproverKey: approver.key }, `Concurrence given by Head of L&D; forwarded to ${approver.label} through Teams Approvals`);
+        };
+        const approveNow = $('#ldApproveBtn');
+        if (approveNow) approveNow.onclick = () => {
+          if (!window.confirm('Approve this application now? It will be marked Approved without a further final approver.')) return;
+          runAction({ action: 'headApprove' }, 'Approved by Head of L&D');
         };
         const finalApprover = $('#finalApprover');
         if (finalApprover) finalApprover.onchange = () => { const error = $('#finalApproverError'); if (error) error.textContent = ''; };
