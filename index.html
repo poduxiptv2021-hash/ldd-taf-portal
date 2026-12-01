@@ -208,6 +208,61 @@
     .role-stack .role-card p{margin-bottom:clamp(10px,2.2vh,20px)!important;max-width:100%!important}
     @media(max-width:860px){.welcome-shell{height:auto;min-height:calc(100dvh - 68px)}.welcome-grid{height:auto;grid-template-columns:1fr}.welcome-grid .hero-panel{padding:36px 24px 44px}.role-stack .role-card{flex:none;gap:24px}}
     @media(max-width:860px){.shell{padding:24px 20px 48px}.phb-logo{height:26px;max-width:100px}.brand-divider{height:22px}.brand-name{font-size:15px}.hero-panel{padding:44px 28px 72px;border-radius:22px}.role-grid{grid-template-columns:1fr;margin:-40px 12px 0}}
+
+    /* ===== PHB brand redesign: primary greens + gradients, secondary colours only as small accents ===== */
+    :root{--g1:#92d050;--g2:#55930a;--g3:#297d53;--g4:#1c876a;--g5:#10594f;--grad:linear-gradient(135deg,#55a21f 0%,#297d53 55%,#1c876a 100%);--grad-soft:linear-gradient(135deg,#ebf5d7,#d6eaaf);--grad-dark:linear-gradient(135deg,#1c876a,#10594f 60%,#113756);--sec-yellow:#e2bf10;--sec-cyan:#00bfd3;--sec-orange:#ce7024;--sec-blue:#1c4684}
+    body{background:radial-gradient(1100px 420px at 100% -80px,rgba(146,208,80,.22),transparent 70%),radial-gradient(900px 380px at -10% 0,rgba(28,135,106,.10),transparent 70%),var(--bg)}
+    .topbar{background:rgba(255,255,255,.92);border-bottom:0;box-shadow:0 1px 0 #d6eaaf}
+    .topbar::after{content:'';position:absolute;left:0;right:0;bottom:-3px;height:3px;background:linear-gradient(90deg,#92d050,#55930a 35%,#1c876a 70%,#10594f)}
+    .brand-mark{background:var(--grad);color:#fff;box-shadow:0 6px 14px -6px rgba(41,125,83,.7)}
+    #userLabel{background:var(--grad-soft);border-color:#bfdc92;color:#10594f;font-weight:700}
+    /* hero: green mesh with halftone dots */
+    .hero-panel{background:radial-gradient(560px 340px at 90% 8%,rgba(146,208,80,.55),transparent 70%),radial-gradient(520px 360px at 8% 110%,rgba(0,191,211,.28),transparent 70%),linear-gradient(135deg,#1c876a 0%,#10594f 55%,#113756 100%)}
+    .hero-panel::before{content:'';position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.22) 1.6px,transparent 2px);background-size:18px 18px;-webkit-mask-image:linear-gradient(120deg,transparent 40%,#000 100%);mask-image:linear-gradient(120deg,transparent 40%,#000 100%);pointer-events:none}
+    .hero-panel>*{position:relative;z-index:1}
+    .eyebrow{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22)}
+    .eyebrow::before{background:#ffe41d;box-shadow:0 0 0 4px rgba(255,228,29,.25)}
+    .hero-panel h1 em{color:#c6f08a}
+    .role-card{border:1px solid #d6eaaf;position:relative;overflow:hidden}
+    .role-card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--grad)}
+    .role-card:hover{border-color:#55930a}
+    .role-icon{background:var(--grad-soft);color:#10594f}
+    .role-card:hover .role-icon{background:var(--grad);color:#fff}
+    /* buttons */
+    .btn-primary{background:var(--grad);box-shadow:0 8px 18px -10px rgba(41,125,83,.85)}
+    .btn-primary:hover:not(:disabled){background:linear-gradient(135deg,#4a9a1c,#1c876a);box-shadow:0 12px 22px -10px rgba(41,125,83,.9)}
+    .btn-ghost{border-color:#a9d36b;color:#10594f;background:#fff}
+    .btn-ghost:hover:not(:disabled){background:var(--grad-soft);border-color:#55930a}
+    .chip{background:var(--grad);color:#fff;box-shadow:0 6px 12px -6px rgba(41,125,83,.6)}
+    /* cards + stats */
+    .card{border-color:#d6eaaf;border-radius:18px;box-shadow:0 1px 2px rgba(16,89,79,.05),0 16px 32px -22px rgba(16,89,79,.35)}
+    .stat-card::before{width:34px;height:5px;background:var(--grad)}
+    .grid>.stat-card:nth-child(2)::before{background:linear-gradient(90deg,#00bfd3,#1c876a)}
+    .grid>.stat-card:nth-child(3)::before{background:linear-gradient(90deg,#ffe41d,#e2bf10)}
+    .grid>.stat-card:nth-child(4)::before{background:linear-gradient(90deg,#ce7024,#e2bf10)}
+    .stat-card strong{color:var(--g5)}
+    /* tables */
+    th{background:linear-gradient(180deg,#f3f9e6,#ebf5d7);color:#10594f;border-bottom:2px solid #bfdc92}
+    tbody tr:hover{background:#f1f8e2}
+    .table-card{border-color:#d6eaaf;border-radius:18px}
+    /* status badges: secondary colours as small accents */
+    .badge{background:#ebf5d7;color:#10594f}
+    .badge.submitted{background:#fff6bf;color:#7a6400}
+    .badge.review{background:#dbe7f5;color:#1c4684}
+    .badge.ready,.badge.approved{background:linear-gradient(135deg,#d6eaaf,#b7e089);color:#245c06}
+    .badge.returned{background:#fbe3d0;color:#964e18}
+    /* form fields */
+    .field input:focus,.field select:focus,.field textarea:focus{border-color:#1c876a;box-shadow:0 0 0 4px rgba(28,135,106,.16)}
+    .field label{color:#10594f}
+    .field input[type=file]::file-selector-button{background:var(--grad)}
+    .cost-grand-total,.financial-balance,.mandays-balance-output{background:var(--grad-soft)}
+    .cost-grand-total strong,.financial-balance strong,.cost-summary-row strong{color:#10594f}
+    /* approval timeline */
+    .timeline li.done{border-left-color:#1c876a}
+    .timeline li.done::before{background:var(--grad);border-color:#1c876a}
+    .timeline li.now::before{border-color:#92d050;background:radial-gradient(circle,#92d050 0 4px,#fff 5px);box-shadow:0 0 0 6px rgba(146,208,80,.25)}
+    .timeline li.done strong{color:#10594f}
+    .toast{background:linear-gradient(135deg,#113756,#10594f);border-left:5px solid #92d050}
   </style>
 </head>
 <body class="font-sans">
