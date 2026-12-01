@@ -646,7 +646,8 @@
       const achieved = Math.max(0, ...done.map(x => Number(x.ld.achievedHours)));
       const pct = Math.min(100, Math.round(achieved / target * 100)), left = Math.max(0, target - achieved);
       const color = pct >= 80 ? '#166534' : pct >= 40 ? '#b45309' : '#b91c1c';
-      const lines = done.map(x => `<span class="block">${esc(x.program.title || x.id)} &middot; running total <b>${Number(x.ld.achievedHours)} hrs</b></span>`).join('');
+      let prev = 0;   // each training's own hours = its running total minus the running total before it
+      const lines = [...done].sort((p, q) => String(p.created || '').localeCompare(String(q.created || ''))).map(x => { const tot = Number(x.ld.achievedHours), hrs = Math.max(0, tot - prev); prev = Math.max(prev, tot); return `<span class="block">${esc(x.program.title || x.id)} &middot; <b>${hrs} hrs</b></span>`; }).join('');
       return `<div class="card mb-4 !p-5"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant block mb-1">My training hours &middot; ${year} to date</span><strong class="text-3xl font-extrabold text-primary">${achieved}</strong><span class="text-sm text-on-surface-variant"> of ${target} hrs</span></div><div class="text-right text-xs text-on-surface-variant"><b style="color:${color};font-size:18px">${pct}%</b><br>${left} hrs to go</div></div><span style="display:block;background:#e3efcf;border-radius:999px;height:10px"><span style="display:block;height:10px;border-radius:999px;width:${pct}%;background:${color}"></span></span><div class="text-[11px] text-on-surface-variant mt-3">${lines || 'No training hours recorded yet this year.'}</div></div>`;
     }
     async function loadHodKpi() {
