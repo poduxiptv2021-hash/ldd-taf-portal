@@ -215,6 +215,7 @@
 <a class="flex items-center gap-3 text-on-surface no-underline" data-route="welcome" href="#">
 <img class="phb-logo" src="https://www.phb.com.my/clients/asset_E5316276-9983-47F1-A6C2-76D0C7985656/contentms/img/logo/logo-phb.svg" alt="Pelaburan Hartanah Berhad logo" loading="eager"/>
 <span class="brand-divider" aria-hidden="true"></span>
+<span class="brand-mark">TA</span>
 <span class="brand-name">Training Application Portal</span>
 </a>
 <div class="user-area hidden flex items-center gap-4" id="userArea">
@@ -570,10 +571,10 @@
       const year = String(new Date().getFullYear());
       const target = Math.max(0, ...mine.map(x => Number(x.ld && x.ld.targetHours) || 0)) || DEFAULT_TARGET_HOURS;
       const done = mine.filter(x => countsHours(x) && String((x.program && x.program.start) || '').slice(0, 4) === year && Number(x.ld && x.ld.achievedHours) > 0);
-      const achieved = done.reduce((t, x) => t + Number(x.ld.achievedHours), 0);
+      const achieved = Math.max(0, ...done.map(x => Number(x.ld.achievedHours)));
       const pct = Math.min(100, Math.round(achieved / target * 100)), left = Math.max(0, target - achieved);
       const color = pct >= 80 ? '#166534' : pct >= 40 ? '#b45309' : '#b91c1c';
-      const lines = done.map(x => `<span class="block">${esc(x.program.title || x.id)} &middot; <b>${Number(x.ld.achievedHours)} hrs</b></span>`).join('');
+      const lines = done.map(x => `<span class="block">${esc(x.program.title || x.id)} &middot; running total <b>${Number(x.ld.achievedHours)} hrs</b></span>`).join('');
       return `<div class="card mb-4 !p-5"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant block mb-1">My training hours &middot; ${year} to date</span><strong class="text-3xl font-extrabold text-primary">${achieved}</strong><span class="text-sm text-on-surface-variant"> of ${target} hrs</span></div><div class="text-right text-xs text-on-surface-variant"><b style="color:${color};font-size:18px">${pct}%</b><br>${left} hrs to go</div></div><span style="display:block;background:#e3efcf;border-radius:999px;height:10px"><span style="display:block;height:10px;border-radius:999px;width:${pct}%;background:${color}"></span></span><div class="text-[11px] text-on-surface-variant mt-3">${lines || 'No training hours recorded yet this year.'}</div></div>`;
     }
     async function loadHodKpi() {
@@ -592,11 +593,11 @@
       const people = {}; let budget = 0, spent = 0, ok = 0, prog = 0, bad = 0;
       list.forEach(x => {
         const pp = x.participant || {}, l = x.ld || {}, st = canonicalStatus(x.status), c = total(x.program || {});
-        const key = ((pp.name || '') + '|' + (pp.employeeNo || '')).replace(/\s+/g, ' ').trim().toLowerCase() || x.id;
+        const key = String(pp.name || pp.employeeNo || '').replace(/\s+/g, ' ').trim().toLowerCase() || x.id;
         const p = people[key] || (people[key] = { name: pp.name || key, n: 0, cost: 0, t: 0, a: 0 });
         p.n++; p.cost += c; p.t = Math.max(p.t, Number(l.targetHours) || 0);
         if (st === 'Approved') ok++; else if (st === 'Rejected' || st === 'Returned to Applicant') bad++; else prog++;
-        if (countsHours(x)) { p.a += Number(l.achievedHours) || 0; spent += c; }
+        if (countsHours(x)) { p.a = Math.max(p.a, Number(l.achievedHours) || 0); spent += c; }
         budget = Math.max(budget, Number(l.approvedBudget) || 0);
       });
       const rows = Object.values(people).map(p => (p.t = p.t || DEFAULT_TARGET_HOURS, p.pct = Math.min(100, Math.round(p.a / p.t * 100)), p)).sort((a, b) => a.name.localeCompare(b.name));
@@ -610,6 +611,31 @@
       $('#hodYear').onchange = e => { hodYear = e.target.value; drawHodKpi(); };
     }
 
+    function ldAutoFill(x, l) {
+      const out = Object.assign({}, l), yr = o => String((o.program && o.program.start) || '').slice(0, 4);
+      const nm = o => String((o.participant && o.participant.name) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const en = o => String((o.participant && o.participant.employeeNo) || '').trim().toLowerCase();
+      const same = o => (nm(o) && nm(o) === nm(x)) || (en(o) && en(o) === en(x));
+      const dep = o => String((o.participant && o.participant.department) || '').trim().toLowerCase();
+      const earlier = apps().filter(o => o.id !== x.id && countsHours(o) && String(o.created || '') <= String(x.created || ''));
+      const byNewest = (a, c) => String(c.created || '').localeCompare(String(a.created || ''));
+      const mine = earlier.filter(same).sort(byNewest);
+      const thisYear = mine.filter(o => yr(o) === yr(x)), dept = earlier.filter(o => yr(o) === yr(x) && dep(o) === dep(x));
+      let filled = false;
+      if (!Number(l.targetHours)) {            // each person keeps their own target; carried over from their latest record
+        const t = mine.find(o => Number(o.ld && o.ld.targetHours) > 0);
+        out.targetHours = t ? Number(t.ld.targetHours) : DEFAULT_TARGET_HOURS; filled = true;
+      }
+      if (!Number(l.achievedHours)) {          // running total this year, taken from the latest earlier training
+        const a = thisYear.find(o => Number(o.ld && o.ld.achievedHours) > 0);
+        if (a) { out.achievedHours = Number(a.ld.achievedHours); out._src = a.id; filled = true; }
+      }
+      const mx = (arr, f) => Math.max(0, ...arr.map(o => Number(f(o)) || 0));
+      if (!Number(l.approvedBudget)) { const v = mx(dept, o => o.ld && o.ld.approvedBudget); if (v) { out.approvedBudget = v; filled = true; } }
+      if (!Number(l.expensesToDate)) { const v = dept.reduce((t, o) => t + total(o.program || {}), 0); if (v) { out.expensesToDate = v; filled = true; } }
+      if (filled) { delete out.balance; delete out.balanceHours; out._auto = true; }
+      return out;
+    }
     function applicantHome() {
       guard('applicant');
       const a = apps().filter(x => x.owner === session.email);
@@ -1049,11 +1075,11 @@
           const o = deps[d] || (deps[d] = { name: d, n: 0, ok: 0, bad: 0, prog: 0, cost: 0, ppl: {}, bud: null });
           o.n++; o.cost += c;
           if (s2 === 'Approved') o.ok++; else if (s2 === 'Rejected' || s2 === 'Returned to Applicant') o.bad++; else o.prog++;
-          const pp = x.participant || {}; const key = String((pp.name || '') + '|' + (pp.employeeNo || '') || x.id).replace(/\s+/g,' ').trim().toLowerCase();
+          const pp = x.participant || {}; const key = String(pp.name || pp.employeeNo || x.id).replace(/\s+/g,' ').trim().toLowerCase();
           const p = o.ppl[key] || (o.ppl[key] = { name: (x.participant && x.participant.name) || key, n: 0, cost: 0, last: null });
           p.n++; p.cost += c;
           if (!p.last || cr > (p.last.created || '')) p.last = x;
-          p.tMax = Math.max(p.tMax || 0, Number(l.targetHours) || 0); if (s2 !== 'Rejected' && s2 !== 'Returned to Applicant') p.aMax = (p.aMax || 0) + (Number(l.achievedHours) || 0);
+          p.tMax = Math.max(p.tMax || 0, Number(l.targetHours) || 0); if (s2 !== 'Rejected' && s2 !== 'Returned to Applicant') p.aMax = Math.max(p.aMax || 0, Number(l.achievedHours) || 0);
           if (Number(l.approvedBudget) > (o.budget || 0)) o.budget = Number(l.approvedBudget); if (s2 !== 'Rejected' && s2 !== 'Returned to Applicant') o.spent = (o.spent || 0) + c;
         });
         const list = Object.values(deps).map(o => {
@@ -1090,7 +1116,7 @@
             ${card('Man-hours completion', T ? Math.round(A / T * 100) + '%' : '-', A + ' of ' + T + ' hrs')}${card('Staff with training', NP, list.length + ' departments')}${card('Hours still to achieve', Math.max(0, T - A), 'against the target')}
           </div>
           <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:720px"><thead><tr style="color:#4a5d6b"><th style="${th}">Department</th><th style="${th}">Staff</th><th style="${th}">Achieved hrs</th><th style="${th}">Target hrs</th><th style="${th}">Balance</th><th style="${th}">Completion (lowest first)</th></tr></thead><tbody>${body || `<tr><td colspan="6" style="${td};text-align:center;padding:30px">No applications for this year.</td></tr>`}</tbody></table></div>
-          <p class="text-[11px] text-on-surface-variant mt-3">Click a department to see each person. Each person has one man-hours target; hours achieved from each training are added together and deducted from that same target. Rejected and returned applications are not counted.</p>`;
+          <p class="text-[11px] text-on-surface-variant mt-3">Click a department to see each person. Each person has one man-hours target. Achieved hours are the person's running total (the latest figure entered by L&amp;D), so every training reduces the same balance. Rejected and returned applications are not counted.</p>`;
         $('#kpiYear').onchange = e => { kpi.year = e.target.value; drawKpi(); };
         document.querySelectorAll('[data-dep]').forEach(r => r.onclick = () => { kpi.open[r.dataset.dep] = !kpi.open[r.dataset.dep]; drawKpi(); });
         $('#kpiExport').onclick = () => {
@@ -1319,7 +1345,7 @@
       if (!x) return route(session.role === 'applicant' ? 'applicant' : 'admin');
       const admin = session.role !== 'applicant';
       const p = x.program;
-      const l = x.ld || {};
+      const l = session.role === 'ldStaff' && canonicalStatus(x.status) === 'Pending L&D Review' ? ldAutoFill(x, x.ld || {}) : (x.ld || {});
       const show = value => value === undefined || value === null || value === '' ? '—' : value;
       const detailItem = (label, value, extra = '') => `
         <div class="${extra}">
@@ -1488,7 +1514,7 @@
                 
               </div>
             </div>
-            <div class="field mb-6 max-w-[620px]"><label for="budgetType">Budget Source</label><input id="budgetType" type="text" value="${l.budgetType || ''}" class="text-sm"></div>
+            ${l._auto ? '<p class="text-[11px] text-on-surface-variant mb-4">Auto-filled from earlier applications of the same department. You can still edit the amounts.</p>' : ''}<div class="field mb-6 max-w-[620px]"><label for="budgetType">Budget Source</label><input id="budgetType" type="text" value="${l.budgetType || ''}" class="text-sm"></div>
             <div class="financial-sheet">
               <div class="financial-row"><span class="financial-label">Allocated Budget (RM)</span><span class="financial-separator">:</span>${currencyField('Allocated Budget (RM)', 'approvedBudget', l.approvedBudget || 0)}</div>
               <div class="financial-row"><span class="financial-label">Utilized to Date (RM)</span><span class="financial-separator">−</span>${currencyField('Utilized to Date (RM)', 'expensesToDate', l.expensesToDate || 0)}</div>
@@ -1506,7 +1532,7 @@
               <span class="chip">E</span>
               <h2 class="text-lg font-bold tracking-tight">Training Mandays Monitoring</h2>
             </div>
-            <div class="mandays-sheet">
+            ${l._auto ? `<p class="text-[11px] text-on-surface-variant mb-3">Target and hours to date are filled in from this person's earlier applications${l._src ? ' (hours to date taken from ' + l._src + ')' : ''}. To add the hours from this training, increase &quot;Man-hours Achieved as at to Date&quot;; the balance updates automatically.</p>` : ''}<div class="mandays-sheet">
               <div class="mandays-field"><label for="targetHours">Minimum Target of<br>Man-hours</label><input id="targetHours" type="number" value="${l.targetHours || 0}" min="0" step="1" class="text-sm"></div>
               <div class="mandays-field"><label for="achievedHours">Man-hours Achieved<br>as at to Date</label><input id="achievedHours" type="number" value="${l.achievedHours || 0}" min="0" step="1" class="text-sm"></div>
               <div class="mandays-field"><label for="balanceHoursDisplay">Balance of Man-hours<br>to Achieve</label><output id="balanceHoursDisplay" class="mandays-balance-output" for="targetHours achievedHours">${Math.round(Number(mandaysBalance))}</output><input id="balanceHours" type="hidden" value="${Math.round(Number(mandaysBalance))}"></div>
