@@ -648,7 +648,9 @@
 
     const hFmt = n => String(Math.round((Number(n) || 0) * 10) / 10);
     const hRound = n => Math.round((Number(n) || 0) * 10) / 10;   // hours keep one decimal (30 min = 0.5)
-    const hStatus = (a, t) => (t > 0 && a >= t) ? ['Achieved', '#166534', '#d6eaaf'] : a > 0 ? ['In Progress', '#7a5a00', '#fff1a8'] : ['Not Started', '#9b1c12', '#fbe3df'];
+    // KPI rating scale (High Impact Training): 4 = target + 4 hrs (20 when target is 16); 3 = met target (16); 2 = within 2 hrs below target (14); 1 = below that (under 14, incl. under 12). Rating 5 also needs the mandatory e-learning module, which is not tracked here.
+    const hScore = (a, t) => (!(a > 0) || !(t > 0)) ? 0 : a >= t + 4 ? 4 : a >= t ? 3 : a >= t - 2 ? 2 : 1;
+    const hStatus = (a, t) => { const n = hScore(a, t); return n === 4 ? ['4 - Exceeded', '#0b4a2f', '#92d050'] : n === 3 ? ['3 - Met Target', '#166534', '#d6eaaf'] : n === 2 ? ['2 - Near Target', '#7a5a00', '#fff1a8'] : n === 1 ? ['1 - Below Target', '#9b1c12', '#fbe3df'] : ['Not Started', '#555', '#e9ecef']; };
     const hPill = (a, t) => { const [l, c, b] = hStatus(a, t); return `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${b};color:${c};font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase">${l}</span>`; };
     const hGap = (a, t) => { const g = Math.round((a - t) * 10) / 10; return `<b style="color:${g >= 0 ? '#166534' : '#b91c1c'}">${g > 0 ? '+' : ''}${hFmt(g)}</b>`; };   // gap = achieved - target (+ means above target)
     const DEFAULT_TARGET_HOURS = 16;   // used when L&D has not entered a target yet
