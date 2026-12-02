@@ -639,7 +639,7 @@
     const hStatus = (a, t) => (t > 0 && a >= t) ? ['Achieved', '#166534', '#d6eaaf'] : a > 0 ? ['In Progress', '#7a5a00', '#fff1a8'] : ['Not Started', '#9b1c12', '#fbe3df'];
     const hPill = (a, t) => { const [l, c, b] = hStatus(a, t); return `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${b};color:${c};font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase">${l}</span>`; };
     const hGap = (a, t) => { const g = Math.round((a - t) * 10) / 10; return `<b style="color:${g >= 0 ? '#166534' : '#b91c1c'}">${g > 0 ? '+' : ''}${hFmt(g)}</b>`; };   // gap = achieved - target (+ means above target)
-    const DEFAULT_TARGET_HOURS = 24;   // used when L&D has not entered a target yet
+    const DEFAULT_TARGET_HOURS = 16;   // used when L&D has not entered a target yet
     let HOD_APPS = null, hodYear = String(new Date().getFullYear());
     const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     function countsHours(x) { const st = canonicalStatus(x.status); return st !== 'Rejected' && st !== 'Returned to Applicant'; }
