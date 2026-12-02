@@ -1028,7 +1028,7 @@
     }
 
     function select(label, id, opts) {
-      return `<div class="field"><label for="${id}">${label}</label><select id="${id}" class="text-sm">${opts.map(o => `<option>${o}</option>`).join('')}</select></div>`;
+      return `<div class="field"><label for="${id}">${label}</label><select id="${id}" class="text-sm" required><option value="" disabled selected hidden>Please choose...</option>${opts.map(o => `<option>${o}</option>`).join('')}</select></div>`;
     }
 
     function adminList() {
