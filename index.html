@@ -717,6 +717,23 @@
       if (filled) { delete out.balance; delete out.balanceHours; out._auto = true; }
       return out;
     }
+    let appFilter = 'all';   // dashboard filter: all | mine | others
+    // Who is this application for, from the signed-in applicant's point of view?
+    function appRelation(x) {
+      const myMail = String((session && session.email) || '').toLowerCase(), me = (session && session.profile) || {};
+      const nm = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const pe = String((x.participant && x.participant.email) || '').toLowerCase();
+      const forMe = pe ? pe === myMail : (nm(x.participant && x.participant.name) === nm(me.name) && !!nm(me.name));
+      const byMe = String(x.owner || '').toLowerCase() === myMail;
+      return { forMe, byMe };
+    }
+    function relTag(x) {
+      const { forMe, byMe } = appRelation(x), p = (x.participant && x.participant.name) || '';
+      const pill = (t, bg, c) => `<span style="display:inline-block;margin-top:6px;padding:2px 9px;border-radius:999px;background:${bg};color:${c};font-size:10px;font-weight:700;letter-spacing:.04em">${t}</span>`;
+      if (forMe && byMe) return pill('For me', '#d6eaaf', '#2f5d07');
+      if (forMe) return pill('For me', '#d6eaaf', '#2f5d07') + `<span class="text-[10px] text-on-surface-variant block mt-1">Submitted by ${esc(x.owner)}</span>`;
+      return pill('For: ' + esc(p || 'someone else'), '#dbe7f5', '#1c4684');
+    }
     function applicantHome() {
       guard('applicant');
       const myMail = String(session.email || '').toLowerCase(), a = apps().filter(x => x.owner === session.email || String((x.participant && x.participant.email) || '').toLowerCase() === myMail);
@@ -725,6 +742,10 @@
       // hours belong to the participant (the person who attends), not to whoever typed the application (e.g. a PA applying for the boss)
       const myOwn = me.name || myMail ? a.filter(x => x.participant && ((x.participant.email && String(x.participant.email).toLowerCase() === myMail) || (!x.participant.email && nmN(x.participant.name) === nmN(me.name)) || (me.employeeNo && nmN(x.participant.employeeNo) === nmN(me.employeeNo)))) : a;
       const hoursCardHtml = hoursCard(myOwn);
+      const cntMine = a.filter(x => appRelation(x).forMe).length, cntOthers = a.length - cntMine;
+      const shown = appFilter === 'mine' ? a.filter(x => appRelation(x).forMe) : appFilter === 'others' ? a.filter(x => !appRelation(x).forMe) : a;
+      const chip = (k, label, n) => `<button type="button" data-flt="${k}" class="btn h-[36px] px-4 text-xs ${appFilter === k ? 'btn-primary' : 'btn-ghost bg-white'}">${label} (${n})</button>`;
+      const filterHtml = cntOthers ? `<div class="flex flex-wrap items-center gap-2 mb-4"><span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mr-1">Show</span>${chip('all', 'All', a.length)}${chip('mine', 'For me', cntMine)}${chip('others', 'Submitted for others', cntOthers)}</div>` : '';
       const hodTabsHtml = session.profile && session.profile.isHod ? '<div class="flex gap-2 mb-6"><button type="button" id="hodTabMine">My Applications</button><button type="button" id="hodTabDept">Department KPIs</button></div>' : '';
       $('#app').innerHTML = `
         <div class="shell">
@@ -744,24 +765,25 @@
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
             <div class="card stat-card">
               <span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">Total Submissions</span>
-              <strong class="text-3xl font-extrabold text-primary">${a.length}</strong>
+              <strong class="text-3xl font-extrabold text-primary">${shown.length}</strong>
             </div>
             <div class="card stat-card">
               <span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">In Review</span>
-              <strong class="text-3xl font-extrabold text-secondary">${a.filter(x => !['Approved', 'Rejected'].includes(canonicalStatus(x.status))).length}</strong>
+              <strong class="text-3xl font-extrabold text-secondary">${shown.filter(x => !['Approved', 'Rejected'].includes(canonicalStatus(x.status))).length}</strong>
             </div>
             <div class="card stat-card">
               <span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">Finalized</span>
-              <strong class="text-3xl font-extrabold text-on-surface">${a.filter(x => x.status === 'Approved').length}</strong>
+              <strong class="text-3xl font-extrabold text-on-surface">${shown.filter(x => x.status === 'Approved').length}</strong>
             </div>
           </div>
-          ${appTable(a)}</div><div id="hodKpi" style="display:none"></div>
+          ${filterHtml}${appTable(shown)}</div><div id="hodKpi" style="display:none"></div>
         </div>
       `;
       if (hodTabsHtml) {
         const tab = t => { $('#myApps').style.display = t === 'mine' ? '' : 'none'; $('#hodKpi').style.display = t === 'dept' ? '' : 'none'; $('#hodTabMine').className = 'btn h-[40px] px-5 text-xs ' + (t === 'mine' ? 'btn-primary' : 'btn-ghost bg-white'); $('#hodTabDept').className = 'btn h-[40px] px-5 text-xs ' + (t === 'dept' ? 'btn-primary' : 'btn-ghost bg-white'); if (t === 'dept') loadHodKpi(); };
         $('#hodTabMine').onclick = () => tab('mine'); $('#hodTabDept').onclick = () => tab('dept'); tab('mine');
       }
+      document.querySelectorAll('[data-flt]').forEach(b => b.onclick = () => { appFilter = b.dataset.flt; applicantHome(); });
       $('#newBtn').onclick = () => route('new');
       $('#refreshApplicantBtn').onclick = () => route('applicant');
       bindApplicantEditButtons();
@@ -805,7 +827,7 @@
                     <span class="text-[10px] text-on-surface-variant block leading-relaxed">${x.participant.department || '—'} · ${x.participant.company || '—'}</span>
                     <span class="text-xs font-semibold text-primary block mt-2 leading-snug">${x.program.title || '—'}</span>
                   </div>`;
-                const programmeSummary = `<div class="min-w-[210px]"><strong class="text-sm text-on-surface block leading-snug">${x.program.title || '—'}</strong><span class="text-[10px] text-on-surface-variant block mt-1">${x.program.type || '—'}</span></div>`;
+                const programmeSummary = `<div class="min-w-[210px]"><strong class="text-sm text-on-surface block leading-snug">${x.program.title || '—'}</strong><span class="text-[10px] text-on-surface-variant block mt-1">${x.program.type || '—'}</span>${applicantView ? relTag(x) : ''}</div>`;
                 return `
                   <tr data-id="${x.id}" class="group">
                     <td><strong class="font-bold text-on-surface group-hover:text-primary transition-colors whitespace-nowrap">${x.id}</strong></td>
