@@ -655,7 +655,7 @@
       const color = pct >= 80 ? '#166534' : pct >= 40 ? '#b45309' : '#b91c1c';
       let prev = 0;   // each training's own hours = its running total minus the running total before it
       const lines = [...done].sort((p, q) => String(p.created || '').localeCompare(String(q.created || ''))).map(x => { const tot = Number(x.ld.achievedHours), hrs = Math.max(0, tot - prev); prev = Math.max(prev, tot); return `<span class="block">${esc(x.program.title || x.id)} &middot; <b>${hrs} hrs</b></span>`; }).join('');
-      return `<div class="card mb-4 !p-5"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant block mb-1">My training hours &middot; ${year} to date</span><strong class="text-3xl font-extrabold text-primary">${hFmt(achieved)}</strong><span class="text-sm text-on-surface-variant"> of ${target} hrs</span></div><div class="text-right text-xs text-on-surface-variant">${over >= 0 ? hPill(achieved, target) + '<br><b style="color:#166534;font-size:15px">+' + hFmt(over) + ' hrs</b> above target' : `<b style="color:${color};font-size:18px">${pct}%</b><br>${hFmt(left)} hrs to go`}</div></div><span style="display:block;background:#e3efcf;border-radius:999px;height:10px"><span style="display:block;height:10px;border-radius:999px;width:${pct}%;background:${color}"></span></span><div class="text-[11px] text-on-surface-variant mt-3">${lines || 'No training hours recorded yet this year.'}</div></div>`;
+      return `<div class="card mb-4 !p-5"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant block mb-1">My training hours &middot; ${year} to date</span><strong class="text-3xl font-extrabold text-primary">${hFmt(achieved)}</strong><span class="text-sm text-on-surface-variant"> of ${target} hrs</span></div><div class="text-right text-xs text-on-surface-variant">${over >= 0 ? hPill(achieved, target) + '<br><b style="color:#166534;font-size:15px">+' + hFmt(over) + ' hrs</b> above target' : `<b style="color:${color};font-size:18px">${pct}%</b><br>${hFmt(left)} hrs to go`}</div></div><span style="display:block;background:#e3efcf;border-radius:999px;height:10px"><span style="display:block;height:10px;border-radius:999px;width:${pct}%;background:${color}"></span></span>${achieved > 0 ? '' : '<div class="text-[11px] text-on-surface-variant mt-3">No training hours recorded yet this year.</div>'}</div>`;
     }
     async function loadHodKpi() {
       const box = $('#hodKpi');
@@ -695,7 +695,8 @@
       const out = Object.assign({}, l), yr = o => String((o.program && o.program.start) || '').slice(0, 4);
       const nm = o => String((o.participant && o.participant.name) || '').replace(/\s+/g, ' ').trim().toLowerCase();
       const en = o => String((o.participant && o.participant.employeeNo) || '').trim().toLowerCase();
-      const same = o => (nm(o) && nm(o) === nm(x)) || (en(o) && en(o) === en(x));
+      const em = o => String((o.participant && o.participant.email) || '').trim().toLowerCase();
+      const same = o => (em(o) && em(o) === em(x)) || (nm(o) && nm(o) === nm(x)) || (en(o) && en(o) === en(x));
       const dep = o => deptKey(orgUnit(o.participant));
       const earlier = apps().filter(o => o.id !== x.id && countsHours(o) && String(o.created || '') <= String(x.created || ''));
       const byNewest = (a, c) => String(c.created || '').localeCompare(String(a.created || ''));
@@ -718,9 +719,12 @@
     }
     function applicantHome() {
       guard('applicant');
-      const a = apps().filter(x => x.owner === session.email);
+      const myMail = String(session.email || '').toLowerCase(), a = apps().filter(x => x.owner === session.email || String((x.participant && x.participant.email) || '').toLowerCase() === myMail);
       HOD_APPS = null;
-      const hoursCardHtml = hoursCard(a);
+      const me = session.profile || {}, nmN = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      // hours belong to the participant (the person who attends), not to whoever typed the application (e.g. a PA applying for the boss)
+      const myOwn = me.name || myMail ? a.filter(x => x.participant && ((x.participant.email && String(x.participant.email).toLowerCase() === myMail) || (!x.participant.email && nmN(x.participant.name) === nmN(me.name)) || (me.employeeNo && nmN(x.participant.employeeNo) === nmN(me.employeeNo)))) : a;
+      const hoursCardHtml = hoursCard(myOwn);
       const hodTabsHtml = session.profile && session.profile.isHod ? '<div class="flex gap-2 mb-6"><button type="button" id="hodTabMine">My Applications</button><button type="button" id="hodTabDept">Department KPIs</button></div>' : '';
       $('#app').innerHTML = `
         <div class="shell">
@@ -849,6 +853,7 @@
               </div>
               <div class="grid md:grid-cols-2 gap-6">
                 ${field('Full Name', 'pName', u.name, 'text', true)}
+                ${field('Participant Email (the person attending)', 'pEmail', (isEdit ? existingParticipant.email : '') || session.email, 'email', true)}
                 ${field('Employee No (optional)', 'empNo', u.employeeNo)}
                 ${field('Position', 'position', u.position)}
                 <div class="field"><label for="company">Company</label><select id="company" class="text-sm" required><option value="">Select company</option>${ORG_COMPANIES.map(c => `<option>${c}</option>`).join('')}</select></div>
@@ -930,7 +935,7 @@
       })();
       if (isEdit) {
         const values = {
-          pName: existingParticipant.name, empNo: existingParticipant.employeeNo, position: existingParticipant.position,
+          pName: existingParticipant.name, pEmail: existingParticipant.email, empNo: existingParticipant.employeeNo, position: existingParticipant.position,
           company: existingParticipant.company, department: existingParticipant.department,
           title: existingProgram.title, objectives: existingProgram.objectives, start: existingProgram.start,
           end: existingProgram.end, days: existingProgram.days, venue: existingProgram.venue,
@@ -1001,7 +1006,7 @@
           const payload = {
             applicationId: isEdit ? existing.id : '',
             hodEmail: initialApproverEmail,
-            participant: { name: val('pName'), employeeNo: val('empNo'), position: val('position'), company: val('company'), department: val('department') },
+            participant: { name: val('pName'), email: String(val('pEmail') || '').trim().toLowerCase(), employeeNo: val('empNo'), position: val('position'), company: val('company'), department: val('department') },
             program: {
               title: val('title'), objectives: val('objectives'), start: val('start'), end: val('end'), days: +val('days'),
               venue: val('venue'), organizer: val('organizer'), type: val('type'), typeOthers: val('typeOthers'),
