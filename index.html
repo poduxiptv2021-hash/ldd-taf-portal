@@ -433,6 +433,8 @@
     // PHB staff pick a department from the list; staff of the other companies use the company name as the department
     const orgDepartments = company => company === ORG_PHB ? ORG_DEPARTMENTS : (company ? [company] : []);
     const orgMatchCompany = v => { const n = orgNorm(v); return n ? (ORG_COMPANIES.find(c => orgNorm(c) === n) || ORG_COMPANIES.find(c => orgNorm(c).includes(n) || n.includes(orgNorm(c))) || '') : ''; };
+    // KPI / budget unit: PHB staff use their department; staff of the other three companies use the company name
+    const orgUnit = p => { const c = orgMatchCompany(p && p.company); return c && c !== ORG_PHB ? c : String((p && p.department) || '').trim(); };
     const orgMatchDept = (v, company) => orgDepartments(company).find(d => orgNorm(d) === orgNorm(v)) || '';
     const deptKey = v => orgNorm(v);
     async function ensureBudgets(force) {
@@ -682,7 +684,7 @@
       const T = rows.reduce((t, p) => t + p.t, 0), A = rows.reduce((t, p) => t + p.a, 0), MET = rows.filter(p => p.t > 0 && p.a >= p.t).length, COST = rows.reduce((t, p) => t + p.cost, 0);
       const card = (label, value, note) => `<div class="card stat-card"><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">${label}</span><strong class="text-2xl font-extrabold text-primary">${value}</strong><span class="text-[11px] text-on-surface-variant mt-2 block">${note}</span></div>`;
       const th = 'padding:10px 12px;text-align:left;font-size:10px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap', td = 'padding:10px 12px;font-size:12px;border-top:1px solid #d6eaaf;white-space:nowrap';
-      const dept = (session.profile && session.profile.department) || 'My department';
+      const dept = orgUnit(session.profile) || 'My department';
       $('#hodKpi').innerHTML = `<div class="card mb-4 !p-4 flex flex-wrap items-end gap-4"><div><span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant block">Department</span><strong class="text-base">${esc(dept)}</strong></div><label class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Training year<select id="hodYear" class="btn py-2 px-3 text-xs h-[40px] bg-white !border !border-[#d6eaaf] !rounded-[4px] shadow-none" style="display:block;margin-top:4px;width:140px;padding-right:36px"><option value="">All years</option>${years.map(y => `<option ${y === hodYear ? 'selected' : ''}>${y}</option>`).join('')}</select></label></div>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">${card('Applications', list.length, ok + ' approved · ' + prog + ' in progress · ' + bad + ' returned/rejected')}${card('Total cost', rm(COST), 'all applications')}${card('Staff achieved target', MET + ' of ' + rows.length, hFmt(A) + ' hrs attended in total')}${card('Budget left', budget ? rm(budget - spent) : '-', budget ? rm(spent) + ' used of ' + rm(budget) : 'No budget entered by L&D yet')}</div>
         <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px"><thead><tr style="color:#4a5d6b"><th style="${th}">Staff</th><th style="${th}">Applications</th><th style="${th}">Total cost</th><th style="${th}">Target hrs</th><th style="${th}">Total hrs</th><th style="${th}">Gap</th><th style="${th}">Status</th><th style="${th}">Progress</th></tr></thead><tbody>${rows.map(p => `<tr><td style="${td}">${esc(p.name)}</td><td style="${td}">${p.n}</td><td style="${td}">${rm(p.cost)}</td><td style="${td}">${hFmt(p.t)}</td><td style="${td}">${hFmt(p.a)}</td><td style="${td}">${hGap(p.a, p.t)}</td><td style="${td}">${hPill(p.a, p.t)}</td><td style="${td};min-width:150px"><span style="display:flex;align-items:center;gap:8px"><span style="flex:1;display:block;background:#e3efcf;border-radius:999px;height:8px"><span style="display:block;height:8px;border-radius:999px;width:${p.pct}%;background:${col(p.pct)}"></span></span><b>${p.pct}%</b></span></td></tr>`).join('') || `<tr><td colspan="8" style="${td};text-align:center;padding:30px">No applications for this year.</td></tr>`}</tbody></table></div>`;
@@ -694,7 +696,7 @@
       const nm = o => String((o.participant && o.participant.name) || '').replace(/\s+/g, ' ').trim().toLowerCase();
       const en = o => String((o.participant && o.participant.employeeNo) || '').trim().toLowerCase();
       const same = o => (nm(o) && nm(o) === nm(x)) || (en(o) && en(o) === en(x));
-      const dep = o => deptKey(o.participant && o.participant.department);
+      const dep = o => deptKey(orgUnit(o.participant));
       const earlier = apps().filter(o => o.id !== x.id && countsHours(o) && String(o.created || '') <= String(x.created || ''));
       const byNewest = (a, c) => String(c.created || '').localeCompare(String(a.created || ''));
       const mine = earlier.filter(same).sort(byNewest);
@@ -709,7 +711,7 @@
         if (a) { out.achievedHours = Number(a.ld.achievedHours); out._src = a.id; filled = true; }
       }
       const mx = (arr, f) => Math.max(0, ...arr.map(o => Number(f(o)) || 0));
-      if (!Number(l.approvedBudget)) { const v = budgetFor(x.participant && x.participant.department, yr(x)) || mx(dept, o => o.ld && o.ld.approvedBudget); if (v) { out.approvedBudget = v; filled = true; } }
+      if (!Number(l.approvedBudget)) { const v = budgetFor(orgUnit(x.participant), yr(x)) || mx(dept, o => o.ld && o.ld.approvedBudget); if (v) { out.approvedBudget = v; filled = true; } }
       if (!Number(l.expensesToDate)) { const v = dept.filter(o => canonicalStatus(o.status) === 'Approved').reduce((t, o) => t + total(o.program || {}), 0); if (v) { out.expensesToDate = v; filled = true; } }
       if (filled) { delete out.balance; delete out.balanceHours; out._auto = true; }
       return out;
@@ -1092,7 +1094,7 @@
       const view = { page: 1 };
       const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
       const startOf = x => (x.program && x.program.start) || '';
-      const deptOf = x => (x.participant && x.participant.department) || '';
+      const deptOf = x => orgUnit(x.participant);
       const costOf = x => ['fee','travel','hotel','others','tax'].reduce((t, k) => t + (Number(x.program && x.program[k]) || 0), 0);
       const escHtml = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       const depts = [...new Set(all.map(deptOf).filter(Boolean))].sort();
