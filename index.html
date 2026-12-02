@@ -445,10 +445,10 @@
     }
     let ROUTES = [], ROUTES_LOADED = false;
     const ROUTE_NOTE_HOD = 'HOD';
-    async function ensureRoutes(force) {
+    async function ensureRoutes(force, quiet) {
       if (ROUTES_LOADED && !force) return;
       try { const d = await callFlow(ENV.flows.read, { action: 'routes' }); const arr = Array.isArray(d) ? d : (d.routes || d.value || []); ROUTES = arr.map(r => ({ id: String(r.id != null ? r.id : (r.ID != null ? r.ID : '')), company: String(r.company || r.Title || '').trim(), location: (v => (!v || /^(any|all locations)$/i.test(v)) ? 'HQ' : /^site$/i.test(v) ? 'Sub - Site' : v)(String((v => (v && typeof v === 'object') ? (v.Value || v.value || '') : (v || ''))(r.location || r.LocationRule)).trim()), keyword: String(r.keyword || r.SiteKeyword || '').trim(), step1: String(r.step1 || r.Step1 || '').trim(), step2: String(r.step2 || r.Step2 || '').trim(), active: r.active != null ? !(r.active === false || /^(no|false|0)$/i.test(String(r.active))) : !(r.Active === false || /^(no|false|0)$/i.test(String(r.Active))) })); ROUTES_LOADED = true; }
-      catch (err) { console.warn('Approval routes not available', err); try { toast('Could not load approval routes: ' + (err.message || 'unknown error')); } catch (e) {} }
+      catch (err) { console.warn('Approval routes not available', err); try { if (!quiet) toast('Could not load approval routes: ' + (err.message || 'unknown error')); } catch (e) {} }
     }
     function budgetFor(dept, year) { const b = BUDGETS.find(r => deptKey(r.department) === deptKey(dept) && String(r.year) === String(year)); return b ? b.amount : 0; }
     function apps() { return APPS; }
@@ -535,8 +535,8 @@
         else if (r === 'login') await login();
         else if (!session) route('welcome');
         else if (r === 'applicant') { showLoading(); await refreshApps(); if (seq !== renderSeq) return; applicantHome(); }
-        else if (r === 'new') applicationForm();
-        else if (r === 'edit') { showLoading(); await loadApplication(currentId()); if (seq !== renderSeq) return; applicationForm(currentId()); }
+        else if (r === 'new') { await ensureRoutes(false, true); if (seq !== renderSeq) return; applicationForm(); }
+        else if (r === 'edit') { showLoading(); await Promise.all([loadApplication(currentId()), ensureRoutes(false, true)]); if (seq !== renderSeq) return; applicationForm(currentId()); }
         else if (r === 'admin') { showLoading(); await Promise.all([refreshApps(), ensureBudgets(), ensureRoutes()]); if (seq !== renderSeq) return; adminList(); }
         else if (r === 'detail') {
           showLoading();
@@ -1007,12 +1007,23 @@
       costFieldIds.forEach(id => document.getElementById(id).addEventListener('input', updateCostTotal));
       updateCostTotal();
 
+      // Applicants type a HOD email only when the participant's company route uses HOD; fixed-approver routes hide the field
+      const needsHod = () => { const c = orgMatchCompany(($('#company') || {}).value); if (!c) return true; const rows = ROUTES.filter(r => r.active && orgMatchCompany(r.company) === c); return !rows.length || rows.some(r => /^hod$/i.test(r.step1) || /^hod$/i.test(r.step2)); };
+      const applyHod = () => {
+        const inp = $('#initialApproverEmail'), box = inp.closest('.field'), need = needsHod();
+        box.style.display = need ? '' : 'none'; inp.required = need;
+        let note = $('#hodAuto');
+        if (!note) { note = document.createElement('div'); note.id = 'hodAuto'; note.className = 'text-sm text-on-surface-variant'; box.parentNode.appendChild(note); }
+        note.style.display = need ? 'none' : ''; note.textContent = 'The approvers for your company are set automatically by L&D, so you do not need to enter a Head of Department email. Your application will be sent for approval as soon as you submit it.';
+      };
+      $('#company').addEventListener('change', applyHod); applyHod();
+
       $('#cancelBtn').onclick = () => route('applicant');
       $('#appForm').onsubmit = async e => {
         e.preventDefault();
-        const initialApproverEmail = val('initialApproverEmail').toLowerCase();
+        const initialApproverEmail = needsHod() ? val('initialApproverEmail').toLowerCase() : '';
         const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailPattern.test(initialApproverEmail)) {
+        if (needsHod() && !emailPattern.test(initialApproverEmail)) {
           toast('Please enter a valid Head of Department / Division / Company email');
           document.getElementById('initialApproverEmail').focus();
           return;
