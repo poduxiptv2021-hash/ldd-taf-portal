@@ -270,6 +270,7 @@
 <a class="flex items-center gap-3 text-on-surface no-underline" data-route="welcome" href="#">
 <img class="phb-logo" src="https://www.phb.com.my/clients/asset_E5316276-9983-47F1-A6C2-76D0C7985656/contentms/img/logo/logo-phb.svg" alt="Pelaburan Hartanah Berhad logo" loading="eager"/>
 <span class="brand-divider" aria-hidden="true"></span>
+<span class="brand-mark">TA</span>
 <span class="brand-name">Training Application Portal</span>
 </a>
 <div class="user-area hidden flex items-center gap-4" id="userArea">
@@ -634,6 +635,10 @@
       render();
     }
 
+    const hFmt = n => String(Math.round((Number(n) || 0) * 10) / 10);
+    const hStatus = (a, t) => (t > 0 && a >= t) ? ['Achieved', '#166534', '#d6eaaf'] : a > 0 ? ['In Progress', '#7a5a00', '#fff1a8'] : ['Not Started', '#9b1c12', '#fbe3df'];
+    const hPill = (a, t) => { const [l, c, b] = hStatus(a, t); return `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${b};color:${c};font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase">${l}</span>`; };
+    const hGap = (a, t) => { const g = Math.round((a - t) * 10) / 10; return `<b style="color:${g >= 0 ? '#166534' : '#b91c1c'}">${g > 0 ? '+' : ''}${hFmt(g)}</b>`; };   // gap = achieved - target (+ means above target)
     const DEFAULT_TARGET_HOURS = 24;   // used when L&D has not entered a target yet
     let HOD_APPS = null, hodYear = String(new Date().getFullYear());
     const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -643,11 +648,11 @@
       const target = Math.max(0, ...mine.map(x => Number(x.ld && x.ld.targetHours) || 0)) || DEFAULT_TARGET_HOURS;
       const done = mine.filter(x => countsHours(x) && String((x.program && x.program.start) || '').slice(0, 4) === year && Number(x.ld && x.ld.achievedHours) > 0);
       const achieved = Math.max(0, ...done.map(x => Number(x.ld.achievedHours)));
-      const pct = Math.min(100, Math.round(achieved / target * 100)), left = Math.max(0, target - achieved);
+      const pct = Math.min(100, Math.round(achieved / target * 100)), left = Math.max(0, target - achieved), over = achieved - target;
       const color = pct >= 80 ? '#166534' : pct >= 40 ? '#b45309' : '#b91c1c';
       let prev = 0;   // each training's own hours = its running total minus the running total before it
       const lines = [...done].sort((p, q) => String(p.created || '').localeCompare(String(q.created || ''))).map(x => { const tot = Number(x.ld.achievedHours), hrs = Math.max(0, tot - prev); prev = Math.max(prev, tot); return `<span class="block">${esc(x.program.title || x.id)} &middot; <b>${hrs} hrs</b></span>`; }).join('');
-      return `<div class="card mb-4 !p-5"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant block mb-1">My training hours &middot; ${year} to date</span><strong class="text-3xl font-extrabold text-primary">${achieved}</strong><span class="text-sm text-on-surface-variant"> of ${target} hrs</span></div><div class="text-right text-xs text-on-surface-variant"><b style="color:${color};font-size:18px">${pct}%</b><br>${left} hrs to go</div></div><span style="display:block;background:#e3efcf;border-radius:999px;height:10px"><span style="display:block;height:10px;border-radius:999px;width:${pct}%;background:${color}"></span></span><div class="text-[11px] text-on-surface-variant mt-3">${lines || 'No training hours recorded yet this year.'}</div></div>`;
+      return `<div class="card mb-4 !p-5"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant block mb-1">My training hours &middot; ${year} to date</span><strong class="text-3xl font-extrabold text-primary">${hFmt(achieved)}</strong><span class="text-sm text-on-surface-variant"> of ${target} hrs</span></div><div class="text-right text-xs text-on-surface-variant">${over >= 0 ? hPill(achieved, target) + '<br><b style="color:#166534;font-size:15px">+' + hFmt(over) + ' hrs</b> above target' : `<b style="color:${color};font-size:18px">${pct}%</b><br>${hFmt(left)} hrs to go`}</div></div><span style="display:block;background:#e3efcf;border-radius:999px;height:10px"><span style="display:block;height:10px;border-radius:999px;width:${pct}%;background:${color}"></span></span><div class="text-[11px] text-on-surface-variant mt-3">${lines || 'No training hours recorded yet this year.'}</div></div>`;
     }
     async function loadHodKpi() {
       const box = $('#hodKpi');
@@ -673,13 +678,13 @@
         budget = Math.max(budget, Number(l.approvedBudget) || 0);
       });
       const rows = Object.values(people).map(p => (p.t = p.t || DEFAULT_TARGET_HOURS, p.pct = Math.min(100, Math.round(p.a / p.t * 100)), p)).sort((a, b) => a.name.localeCompare(b.name));
-      const T = rows.reduce((t, p) => t + p.t, 0), A = rows.reduce((t, p) => t + p.a, 0), COST = rows.reduce((t, p) => t + p.cost, 0);
+      const T = rows.reduce((t, p) => t + p.t, 0), A = rows.reduce((t, p) => t + p.a, 0), MET = rows.filter(p => p.t > 0 && p.a >= p.t).length, COST = rows.reduce((t, p) => t + p.cost, 0);
       const card = (label, value, note) => `<div class="card stat-card"><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">${label}</span><strong class="text-2xl font-extrabold text-primary">${value}</strong><span class="text-[11px] text-on-surface-variant mt-2 block">${note}</span></div>`;
       const th = 'padding:10px 12px;text-align:left;font-size:10px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap', td = 'padding:10px 12px;font-size:12px;border-top:1px solid #d6eaaf;white-space:nowrap';
       const dept = (session.profile && session.profile.department) || 'My department';
       $('#hodKpi').innerHTML = `<div class="card mb-4 !p-4 flex flex-wrap items-end gap-4"><div><span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant block">Department</span><strong class="text-base">${esc(dept)}</strong></div><label class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Training year<select id="hodYear" class="btn py-2 px-3 text-xs h-[40px] bg-white !border !border-[#d6eaaf] !rounded-[4px] shadow-none" style="display:block;margin-top:4px;width:140px;padding-right:36px"><option value="">All years</option>${years.map(y => `<option ${y === hodYear ? 'selected' : ''}>${y}</option>`).join('')}</select></label></div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">${card('Applications', list.length, ok + ' approved · ' + prog + ' in progress · ' + bad + ' returned/rejected')}${card('Total cost', rm(COST), 'all applications')}${card('Man-hours completion', T ? Math.round(A / T * 100) + '%' : '-', A + ' of ' + T + ' hrs')}${card('Budget left', budget ? rm(budget - spent) : '-', budget ? rm(spent) + ' used of ' + rm(budget) : 'No budget entered by L&D yet')}</div>
-        <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px"><thead><tr style="color:#4a5d6b"><th style="${th}">Staff</th><th style="${th}">Applications</th><th style="${th}">Total cost</th><th style="${th}">Target hrs</th><th style="${th}">Achieved</th><th style="${th}">Balance</th><th style="${th}">Completion</th></tr></thead><tbody>${rows.map(p => `<tr><td style="${td}">${esc(p.name)}</td><td style="${td}">${p.n}</td><td style="${td}">${rm(p.cost)}</td><td style="${td}">${p.t}</td><td style="${td}">${p.a}</td><td style="${td}">${Math.max(0, p.t - p.a)}</td><td style="${td};min-width:150px"><span style="display:flex;align-items:center;gap:8px"><span style="flex:1;display:block;background:#e3efcf;border-radius:999px;height:8px"><span style="display:block;height:8px;border-radius:999px;width:${p.pct}%;background:${col(p.pct)}"></span></span><b>${p.pct}%</b></span></td></tr>`).join('') || `<tr><td colspan="7" style="${td};text-align:center;padding:30px">No applications for this year.</td></tr>`}</tbody></table></div>`;
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">${card('Applications', list.length, ok + ' approved · ' + prog + ' in progress · ' + bad + ' returned/rejected')}${card('Total cost', rm(COST), 'all applications')}${card('Staff achieved target', MET + ' of ' + rows.length, hFmt(A) + ' hrs attended in total')}${card('Budget left', budget ? rm(budget - spent) : '-', budget ? rm(spent) + ' used of ' + rm(budget) : 'No budget entered by L&D yet')}</div>
+        <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px"><thead><tr style="color:#4a5d6b"><th style="${th}">Staff</th><th style="${th}">Applications</th><th style="${th}">Total cost</th><th style="${th}">Target hrs</th><th style="${th}">Total hrs</th><th style="${th}">Gap</th><th style="${th}">Status</th><th style="${th}">Progress</th></tr></thead><tbody>${rows.map(p => `<tr><td style="${td}">${esc(p.name)}</td><td style="${td}">${p.n}</td><td style="${td}">${rm(p.cost)}</td><td style="${td}">${hFmt(p.t)}</td><td style="${td}">${hFmt(p.a)}</td><td style="${td}">${hGap(p.a, p.t)}</td><td style="${td}">${hPill(p.a, p.t)}</td><td style="${td};min-width:150px"><span style="display:flex;align-items:center;gap:8px"><span style="flex:1;display:block;background:#e3efcf;border-radius:999px;height:8px"><span style="display:block;height:8px;border-radius:999px;width:${p.pct}%;background:${col(p.pct)}"></span></span><b>${p.pct}%</b></span></td></tr>`).join('') || `<tr><td colspan="8" style="${td};text-align:center;padding:30px">No applications for this year.</td></tr>`}</tbody></table></div>`;
       $('#hodYear').onchange = e => { hodYear = e.target.value; drawHodKpi(); };
     }
 
@@ -1169,9 +1174,9 @@
           if (Number(l.approvedBudget) > (o.budget || 0)) o.budget = Number(l.approvedBudget); if (s2 !== 'Rejected' && s2 !== 'Returned to Applicant') o.spent = (o.spent || 0) + c;
         });
         const list = Object.values(deps).map(o => {
-          o.people = Object.values(o.ppl).map(p => { const l = (p.last && p.last.ld) || {}; p.t = p.tMax || 0; p.a = p.aMax || 0; p.pct = p.t ? Math.round(p.a / p.t * 100) : null; return p; }).sort((p, q) => p.name.localeCompare(q.name));
+          o.people = Object.values(o.ppl).map(p => { const l = (p.last && p.last.ld) || {}; p.t = p.tMax || 0; p.a = p.aMax || 0; p.pct = p.t ? Math.min(100, Math.round(p.a / p.t * 100)) : null; p.met = p.t > 0 && p.a >= p.t; p.ac = Math.min(p.a, p.t); return p; }).sort((p, q) => p.name.localeCompare(q.name));
           o.t = sum(o.people, p => p.t); o.a = sum(o.people, p => p.a);
-          o.pct = o.t ? Math.round(o.a / o.t * 100) : null;
+          o.met = o.people.filter(p => p.met).length; o.ac = sum(o.people, p => p.ac); o.pct = o.t ? Math.round(o.ac / o.t * 100) : null;
           o.spent = o.spent || 0; o.left = o.budget ? o.budget - o.spent : null; o.use = o.budget ? Math.round(o.spent / o.budget * 100) : null;
           return o;
         });
@@ -1187,11 +1192,11 @@
         const th = 'padding:10px 12px;text-align:left;font-size:10px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap';
         const td = 'padding:10px 12px;font-size:12px;border-top:1px solid #d6eaaf;white-space:nowrap';
         list.sort((p, q) => (p.pct == null) - (q.pct == null) || (p.pct || 0) - (q.pct || 0) || p.name.localeCompare(q.name));
-        const NP = sum(list, o => o.people.length);
+        const NP = sum(list, o => o.people.length), MET = sum(list, o => o.met), AC = sum(list, o => o.ac);
         const body = list.map(o => {
           const open = kpi.open[o.name];
-          const people = open ? `<tr><td colspan="6" style="padding:0 12px 14px 36px;background:#f6faee"><table style="width:100%;border-collapse:collapse"><thead><tr style="color:#4a5d6b"><th style="${th}">Applicant</th><th style="${th}">Target hrs</th><th style="${th}">Achieved</th><th style="${th}">Balance</th><th style="${th}">Completion</th></tr></thead><tbody>${o.people.map(p => `<tr><td style="${td}">${escHtml(p.name)}</td><td style="${td}">${p.t}</td><td style="${td}">${p.a}</td><td style="${td}">${Math.max(0, p.t - p.a)}</td><td style="${td};min-width:150px">${p.pct == null ? '-' : `<span style="display:flex;align-items:center;gap:8px"><span style="flex:1">${bar(p.pct, col(p.pct))}</span><b>${p.pct}%</b></span>`}</td></tr>`).join('')}</tbody></table></td></tr>` : '';
-          return `<tr data-dep="${escHtml(o.name)}" style="cursor:pointer"><td style="${td};font-weight:700">${open ? '&#9662;' : '&#9656;'} ${escHtml(o.name)}</td><td style="${td}">${o.people.length}</td><td style="${td}">${o.a}</td><td style="${td}">${o.t}</td><td style="${td}">${Math.max(0, o.t - o.a)}</td><td style="${td};min-width:200px">${o.pct == null ? '-' : `<span style="display:flex;align-items:center;gap:8px"><span style="flex:1">${bar(o.pct, col(o.pct))}</span><b>${o.pct}%</b></span>`}</td></tr>${people}`;
+          const people = open ? `<tr><td colspan="7" style="padding:0 12px 14px 36px;background:#f6faee"><table style="width:100%;border-collapse:collapse"><thead><tr style="color:#4a5d6b"><th style="${th}">Applicant</th><th style="${th}">Target hrs</th><th style="${th}">Total hrs</th><th style="${th}">Gap</th><th style="${th}">Status</th><th style="${th}">Progress</th></tr></thead><tbody>${o.people.map(p => `<tr><td style="${td}">${escHtml(p.name)}</td><td style="${td}">${hFmt(p.t)}</td><td style="${td}">${hFmt(p.a)}</td><td style="${td}">${hGap(p.a, p.t)}</td><td style="${td}">${hPill(p.a, p.t)}</td><td style="${td};min-width:150px">${p.pct == null ? '-' : `<span style="display:flex;align-items:center;gap:8px"><span style="flex:1">${bar(p.pct, col(p.pct))}</span><b>${p.pct}%</b></span>`}</td></tr>`).join('')}</tbody></table></td></tr>` : '';
+          return `<tr data-dep="${escHtml(o.name)}" style="cursor:pointer"><td style="${td};font-weight:700">${open ? '&#9662;' : '&#9656;'} ${escHtml(o.name)}</td><td style="${td}">${o.people.length}</td><td style="${td}"><b>${o.met}</b> of ${o.people.length}</td><td style="${td}">${hFmt(o.a)}</td><td style="${td}">${hFmt(o.t)}</td><td style="${td}">${hGap(o.a, o.t)}</td><td style="${td};min-width:200px">${o.pct == null ? '-' : `<span style="display:flex;align-items:center;gap:8px"><span style="flex:1">${bar(o.pct, col(o.pct))}</span><b>${o.pct}%</b></span>`}</td></tr>${people}`;
         }).join('');
         $('#tabKpi').innerHTML = `
           <div class="card mb-4 !p-4"><div class="flex flex-wrap items-end gap-x-4 gap-y-3">
@@ -1199,15 +1204,15 @@
             <div class="flex gap-2 ml-auto"><button type="button" class="btn btn-ghost h-[40px] px-5 text-xs bg-white" id="kpiExport">Export KPI CSV</button></div>
           </div></div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
-            ${card('Man-hours completion', T ? Math.round(A / T * 100) + '%' : '-', A + ' of ' + T + ' hrs')}${card('Staff with training', NP, list.length + ' departments')}${card('Hours still to achieve', Math.max(0, T - A), 'against the target')}
+            ${card('Staff achieved target', MET + ' of ' + NP, NP ? Math.round(MET / NP * 100) + '% of staff reached their target' : '-')}${card('Man-hours completion', T ? Math.round(AC / T * 100) + '%' : '-', 'hours counted up to each target')}${card('Total hours attended', hFmt(A), 'including hours above target')}
           </div>
-          <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:720px"><thead><tr style="color:#4a5d6b"><th style="${th}">Department</th><th style="${th}">Staff</th><th style="${th}">Achieved hrs</th><th style="${th}">Target hrs</th><th style="${th}">Balance</th><th style="${th}">Completion (lowest first)</th></tr></thead><tbody>${body || `<tr><td colspan="6" style="${td};text-align:center;padding:30px">No applications for this year.</td></tr>`}</tbody></table></div>
-          <p class="text-[11px] text-on-surface-variant mt-3">Click a department to see each person. Each person has one man-hours target. Achieved hours are the person's running total (the latest figure entered by L&amp;D), so every training reduces the same balance. Rejected and returned applications are not counted.</p>`;
+          <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:720px"><thead><tr style="color:#4a5d6b"><th style="${th}">Department</th><th style="${th}">Staff</th><th style="${th}">Staff achieved target</th><th style="${th}">Total hrs</th><th style="${th}">Target hrs</th><th style="${th}">Gap</th><th style="${th}">Completion (lowest first)</th></tr></thead><tbody>${body || `<tr><td colspan="7" style="${td};text-align:center;padding:30px">No applications for this year.</td></tr>`}</tbody></table></div>
+          <p class="text-[11px] text-on-surface-variant mt-3">Click a department to see each person. Each person has one man-hours target. Total hours is the person's running total (the latest figure entered by L&amp;D). Hours above the target keep adding on: Gap shows + when a person is above their target and a minus when still short. Completion is capped at 100%. Rejected and returned applications are not counted.</p>`;
         $('#kpiYear').onchange = e => { kpi.year = e.target.value; drawKpi(); };
         document.querySelectorAll('[data-dep]').forEach(r => r.onclick = () => { kpi.open[r.dataset.dep] = !kpi.open[r.dataset.dep]; drawKpi(); });
         $('#kpiExport').onclick = () => {
-          const rows = [['Department', 'Staff', 'Target hours', 'Achieved hours', 'Balance hours', 'Completion %']];
-          list.forEach(o => { rows.push([o.name, o.people.length, o.t, o.a, Math.max(0, o.t - o.a), o.pct == null ? '' : o.pct]); o.people.forEach(p => rows.push([o.name, p.name, p.t, p.a, Math.max(0, p.t - p.a), p.pct == null ? '' : p.pct])); });
+          const rows = [['Department', 'Staff', 'Target hours', 'Total hours', 'Gap hours', 'Status', 'Progress %']];
+          list.forEach(o => { rows.push([o.name, o.people.length + ' staff (' + o.met + ' achieved)', o.t, o.a, Math.round((o.a - o.t) * 10) / 10, '', o.pct == null ? '' : o.pct]); o.people.forEach(p => rows.push([o.name, p.name, p.t, p.a, Math.round((p.a - p.t) * 10) / 10, hStatus(p.a, p.t)[0], p.pct == null ? '' : p.pct])); });
           const csv = rows.map(r => r.map(c => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
           const link = document.createElement('a');
           link.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
