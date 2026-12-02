@@ -636,6 +636,7 @@
     }
 
     const hFmt = n => String(Math.round((Number(n) || 0) * 10) / 10);
+    const hRound = n => Math.round((Number(n) || 0) * 10) / 10;   // hours keep one decimal (30 min = 0.5)
     const hStatus = (a, t) => (t > 0 && a >= t) ? ['Achieved', '#166534', '#d6eaaf'] : a > 0 ? ['In Progress', '#7a5a00', '#fff1a8'] : ['Not Started', '#9b1c12', '#fbe3df'];
     const hPill = (a, t) => { const [l, c, b] = hStatus(a, t); return `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${b};color:${c};font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase">${l}</span>`; };
     const hGap = (a, t) => { const g = Math.round((a - t) * 10) / 10; return `<b style="color:${g >= 0 ? '#166534' : '#b91c1c'}">${g > 0 ? '+' : ''}${hFmt(g)}</b>`; };   // gap = achieved - target (+ means above target)
@@ -1424,8 +1425,8 @@
       y=pair('Post-Training Evaluation',ld.evaluation,'HRDC Claim Eligibility',ld.hrdc,y);
 
       y=section('SECTION E - TRAINING MANDAYS MONITORING',y+1.8);
-      y=pair('Minimum Target of Man-hours',Math.round(Number(ld.targetHours||0)),'Man-hours Achieved as at to Date',Math.round(Number(ld.achievedHours||0)),y);
-      y=field('Balance of Man-hours to Achieve',Math.round(Number(balanceHours)),margin,y,contentWidth);
+      y=pair('Minimum Target of Man-hours',hRound(ld.targetHours),'Man-hours Achieved as at to Date',hRound(ld.achievedHours),y);
+      y=field('Balance of Man-hours to Achieve',hRound(balanceHours),margin,y,contentWidth);
 
       y=section('SECTION F - APPROVAL PROGRESS SUMMARY',y+1.8);
       const statusRows = [
@@ -1636,9 +1637,9 @@
               <h2 class="text-lg font-bold tracking-tight">Training Mandays Monitoring</h2>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-y-6 gap-x-8 max-w-[620px]">
-              ${readOnlyItem('Minimum Target of Man-hours', Math.round(Number(l.targetHours || 0)))}
-              ${readOnlyItem('Man-hours Achieved as at to Date', Math.round(Number(l.achievedHours || 0)))}
-              ${readOnlyItem('Balance of Man-hours to Achieve', Math.round(Number(mandaysBalance)))}
+              ${readOnlyItem('Minimum Target of Man-hours', hRound(l.targetHours))}
+              ${readOnlyItem('Man-hours Achieved as at to Date', hRound(l.achievedHours))}
+              ${readOnlyItem('Balance of Man-hours to Achieve', hRound(mandaysBalance))}
             </div>
           </section>
         </div>`;
@@ -1671,9 +1672,9 @@
               <span class="chip">E</span>
               <h2 class="text-lg font-bold tracking-tight">Training Mandays Monitoring</h2>
             </div>
-            ${l._auto ? `<p class="text-[11px] text-on-surface-variant mb-3">Target and hours to date are filled in from this person's earlier applications${l._src ? ' (hours to date taken from ' + l._src + ')' : ''}. To add the hours from this training, increase &quot;Man-hours Achieved as at to Date&quot;; the balance updates automatically.</p>` : ''}<div class="mandays-sheet">
-              <div class="mandays-field"><label for="targetHours">Minimum Target of<br>Man-hours</label><input id="targetHours" type="number" value="${l.targetHours || 0}" min="0" step="1" class="text-sm"></div>
-              <div class="mandays-field"><label for="achievedHours">Man-hours Achieved<br>as at to Date</label><input id="achievedHours" type="number" value="${l.achievedHours || 0}" min="0" step="1" class="text-sm"></div>
+            ${l._auto ? `<p class="text-[11px] text-on-surface-variant mb-3">Target and hours to date are filled in from this person's earlier applications${l._src ? ' (hours to date taken from ' + l._src + ')' : ''}. To add the hours from this training, increase &quot;Man-hours Achieved as at to Date&quot; (one decimal is allowed: 30 minutes = 0.5); the balance updates automatically.</p>` : ''}<div class="mandays-sheet">
+              <div class="mandays-field"><label for="targetHours">Minimum Target of<br>Man-hours</label><input id="targetHours" type="number" value="${hRound(l.targetHours)}" min="0" step="0.1" class="text-sm"></div>
+              <div class="mandays-field"><label for="achievedHours">Man-hours Achieved<br>as at to Date</label><input id="achievedHours" type="number" value="${hRound(l.achievedHours)}" min="0" step="0.1" class="text-sm"></div>
               <div class="mandays-field"><label for="balanceHoursDisplay">Balance of Man-hours<br>to Achieve</label><output id="balanceHoursDisplay" class="mandays-balance-output" for="targetHours achievedHours">${Math.round(Number(mandaysBalance))}</output><input id="balanceHours" type="hidden" value="${Math.round(Number(mandaysBalance))}"></div>
             </div>
           </section>
@@ -1827,7 +1828,7 @@
         if (!isLdEditor) return;
         const target = Number(val('targetHours')) || 0;
         const achieved = Number(val('achievedHours')) || 0;
-        const balance = Math.round(target - achieved);
+        const balance = hRound(target - achieved);
         const display = $('#balanceHoursDisplay');
         if (display) display.textContent = String(balance);
         const hiddenBalance = document.getElementById('balanceHours');
@@ -1844,7 +1845,7 @@
           ld: {
             budgetType: val('budgetType'), approvedBudget: currencyVal('approvedBudget'), expensesToDate: currencyVal('expensesToDate'),
             evaluation: val('evaluation'), hrdc: val('hrdc'),
-            targetHours: Math.round(Number(val('targetHours')) || 0), achievedHours: Math.round(Number(val('achievedHours')) || 0)
+            targetHours: hRound(val('targetHours')), achievedHours: hRound(val('achievedHours'))
           }
         };   // totals and balances are recalculated by the flow
       }
