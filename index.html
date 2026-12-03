@@ -547,7 +547,7 @@
             session.role !== 'applicant' ? ensureBudgets() : null,
             needApprovers ? callFlow(ENV.flows.read, { action: 'approvers' }) : null
           ]);
-          if (approverData) { const arr = Array.isArray(approverData) ? approverData : (approverData.approvers || approverData.value || approverData.items || []); FINAL_APPROVERS = arr.map(x => ({ key: String(x.key || x.ApproverKey || ''), label: String(x.label || x.Title || x.key || '') })).filter(x => x.key); }
+          console.log('approvers reply', approverData); if (approverData) { const arr = Array.isArray(approverData) ? approverData : (approverData.approvers || approverData.value || approverData.items || []); FINAL_APPROVERS = arr.map(x => ({ key: String(x.key || x.ApproverKey || ''), label: String(x.label || x.Title || x.key || '') })).filter(x => x.key); }
           if (session.role === 'ldHead' && !FINAL_APPROVERS.length) { try { toast(needApprovers ? 'The final approver list came back empty.' : 'Final approvers were not loaded.'); } catch (e) {} }
           if (seq !== renderSeq) return;
           detail();
@@ -1976,4 +1976,5 @@
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startApp); else startApp();
   </script>
+<div style="position:fixed;right:8px;bottom:4px;font-size:10px;color:#8a9a8f;pointer-events:none;z-index:5">build 3 Dec 10:10</div>
 </body></html>
