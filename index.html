@@ -1334,31 +1334,58 @@
         document.querySelectorAll('[data-bud-save]').forEach(b => b.onclick = () => { const i = Number(b.dataset.budSave); save(rows[i].d, parseFloat(document.querySelector(`[data-bud-amt="${i}"]`).value || '0'), b); });
         $('#budAdd').onclick = () => save($('#budNewName').value.trim(), parseFloat($('#budNewAmt').value || '0'), $('#budAdd'));
       }
+      let routeAdding = false;
       function drawRoutes() {
         const th = 'padding:10px 12px;text-align:left;font-size:10px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap', td = 'padding:8px 12px;font-size:13px;border-top:1px solid #d6eaaf;vertical-align:middle';
         const locOpts = v => ['HQ', 'Sub - HQ', 'Sub - Site'].map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('');
         const compOpts = v => '<option value="">Please choose...</option>' + ORG_COMPANIES.map(c => `<option ${c === v ? 'selected' : ''}>${escHtml(c)}</option>`).join('');
         const inp = 'class="text-sm" style="width:100%;min-width:170px"';
-        const row = (r, i) => `<tr data-rrow="${i}"><td style="${td}"><select data-f="company" ${inp}>${compOpts(r.company)}</select></td><td style="${td}"><select data-f="location" class="text-sm">${locOpts(r.location)}</select></td><td style="${td}"><input data-f="step1" ${inp} placeholder="HOD or approver email" value="${escHtml(r.step1)}"></td><td style="${td}"><input data-f="step2" ${inp} placeholder="none, or approver email" value="${escHtml(r.step2)}"></td><td style="${td};text-align:center"><input type="checkbox" data-f="active" ${r.active ? 'checked' : ''}></td><td style="${td};white-space:nowrap"><button type="button" class="btn btn-primary h-[34px] px-4 text-xs" data-route-save="${i}">Save</button> ${r.id ? `<button type="button" class="btn btn-ghost h-[34px] px-3 text-xs bg-white" data-route-del="${i}">Delete</button>` : ''}</td></tr>`;
-        const list = ROUTES.concat([{ id: '', company: '', location: 'HQ', keyword: '', step1: ROUTE_NOTE_HOD, step2: '', active: true }]);
+        const row = (r, i) => `<tr data-rrow="${i}"><td style="${td}"><select data-f="company" ${inp}>${compOpts(r.company)}</select></td><td style="${td}"><select data-f="location" class="text-sm">${locOpts(r.location)}</select></td><td style="${td}"><input data-f="step1" ${inp} placeholder="HOD or approver email" value="${escHtml(r.step1)}"></td><td style="${td}"><input data-f="step2" ${inp} placeholder="none, or approver email" value="${escHtml(r.step2)}"></td><td style="${td};text-align:center"><input type="checkbox" data-f="active" ${r.active ? 'checked' : ''}></td><td style="${td};white-space:nowrap;text-align:right"><button type="button" class="btn btn-primary h-[34px] px-4 text-xs" data-route-save="${i}">Save</button> <button type="button" class="btn btn-ghost h-[34px] px-3 text-xs bg-white" data-route-del="${i}">Delete</button></td></tr>`;
+        const tip = (n, t, d) => `<div style="display:flex;gap:10px;align-items:flex-start"><span style="flex:none;width:24px;height:24px;border-radius:50%;background:#297d53;color:#fff;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center">${n}</span><div style="font-size:12px;line-height:1.5"><b style="display:block;color:#173049;margin-bottom:2px">${t}</b><span class="text-on-surface-variant">${d}</span></div></div>`;
+        const lbl = 'class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant" style="display:block"';
         $('#tabRoute').innerHTML = `
-          <div class="card mb-4 !p-4"><p class="text-xs text-on-surface-variant" style="max-width:860px"><b>How routes work.</b> When an application is submitted, the system uses the <b>participant's</b> company and work location to find the matching route, then sends a Teams approval to Step 1 and, if there is one, Step 2, before the application reaches L&amp;D. <b>HQ</b> is for Pelaburan Hartanah Berhad and PHB Asset Management Berhad (no location check). For the subsidiaries (PHB Facility Management Berhad and PHB Property Ventures Berhad), <b>Sub - HQ</b> applies when the participant's work location contains "Dataran PHB", and <b>Sub - Site</b> applies to any other location. Write <b>HOD</b> to use the HOD email typed by the applicant, or enter an approver's email address. Leave Step 2 empty when there is only one approval step.</p></div>
-          <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:880px"><thead><tr style="color:#4a5d6b"><th style="${th}">Company</th><th style="${th}">Location</th><th style="${th}">Step 1 approver</th><th style="${th}">Step 2 approver</th><th style="${th};text-align:center">Active</th><th style="${th}"></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>
-          <p class="text-xs text-on-surface-variant mt-3">The last row is for adding a new route. Companies without a route fall back to the applicant's typed HOD only.</p>`;
-        const read = tr => { const g = f => tr.querySelector(`[data-f="${f}"]`); return { company: g('company').value, location: g('location').value, keyword: '', step1: g('step1').value.trim(), step2: g('step2').value.trim(), active: g('active').checked }; };
+          <div class="card mb-4 !p-5">
+            <div class="text-[10px] font-bold uppercase tracking-widest text-primary mb-3">How approval routes work</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px 28px">
+              ${tip(1, 'The participant decides the route', 'The company and work location of the <b>participant</b> (not the person submitting) pick the route.')}
+              ${tip(2, 'Location rule', '<b>HQ</b>: Pelaburan Hartanah Berhad and PHB Asset Management Berhad (no location check).<br><b>Sub - HQ</b>: Facility Management / Property Ventures staff whose work location contains "Dataran PHB".<br><b>Sub - Site</b>: those two companies at any other location.')}
+              ${tip(3, 'Approvers', 'Step 1 goes first, then Step 2 if it is filled, then the application reaches L&amp;D. Type <b>HOD</b> to use the HOD email entered by the applicant, or enter an approver email.')}
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <span class="text-xs text-on-surface-variant">${ROUTES.length} route${ROUTES.length === 1 ? '' : 's'} &middot; companies without a route use the applicant's typed HOD only</span>
+            <button type="button" class="btn ${routeAdding ? 'btn-ghost bg-white' : 'btn-primary'} h-[38px] px-5 text-xs" id="routeAddBtn">${routeAdding ? 'Cancel' : '+ Add route'}</button>
+          </div>
+          ${routeAdding ? `<div class="card mb-4 !p-5" id="routeAddBox" style="border:1px solid #92d050">
+            <div class="text-sm font-bold mb-3" style="color:#173049">New route</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px">
+              <label ${lbl}>Company<select id="nrCompany" class="text-sm" style="display:block;width:100%;margin-top:4px">${compOpts('')}</select></label>
+              <label ${lbl}>Location<select id="nrLocation" class="text-sm" style="display:block;width:100%;margin-top:4px">${locOpts('HQ')}</select></label>
+              <label ${lbl}>Step 1 approver<input id="nrStep1" class="text-sm" style="display:block;width:100%;margin-top:4px" placeholder="HOD or approver email" value="HOD"></label>
+              <label ${lbl}>Step 2 approver (optional)<input id="nrStep2" class="text-sm" style="display:block;width:100%;margin-top:4px" placeholder="leave empty for one step"></label>
+            </div>
+            <div class="flex items-center justify-between mt-4"><label class="text-xs" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="nrActive" checked> Active</label><div class="flex gap-2"><button type="button" class="btn btn-ghost h-[36px] px-4 text-xs bg-white" id="nrCancel">Cancel</button><button type="button" class="btn btn-primary h-[36px] px-5 text-xs" id="nrSave">Save route</button></div></div>
+          </div>` : ''}
+          <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:880px"><thead><tr style="color:#4a5d6b"><th style="${th}">Company</th><th style="${th}">Location</th><th style="${th}">Step 1 approver</th><th style="${th}">Step 2 approver</th><th style="${th};text-align:center">Active</th><th style="${th}"></th></tr></thead><tbody>${ROUTES.map(row).join('') || `<tr><td colspan="6" style="${td};text-align:center;padding:30px;color:#4a5d6b">No routes yet. Click "+ Add route" to create the first one.</td></tr>`}</tbody></table></div>`;
         const isOk = v => !v || /^hod$/i.test(v) || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
-        document.querySelectorAll('[data-route-save]').forEach(b => b.onclick = async () => {
-          const i = Number(b.dataset.routeSave), v = read(b.closest('tr'));
+        const norm = v => /^hod$/i.test(v) ? 'HOD' : v.toLowerCase();
+        const doSave = async (v, id, btn) => {
           if (!v.company) return toast('Please choose the company');
           if (!v.step1) return toast('Step 1 approver is required (HOD or an email)');
           if (!isOk(v.step1) || !isOk(v.step2)) return toast('Approvers must be HOD or a valid email address');
-          b.disabled = true;
+          btn.disabled = true;
           try {
-            const id = (ROUTES[i] && ROUTES[i].id) || '';
-            await callFlow(ENV.flows.read, Object.assign({ action: 'routeSave', id }, v, { step1: /^hod$/i.test(v.step1) ? 'HOD' : v.step1.toLowerCase(), step2: /^hod$/i.test(v.step2) ? 'HOD' : v.step2.toLowerCase() }));
-            toast('Route saved'); await ensureRoutes(true); drawRoutes();
-          } catch (err) { toast(err.message || 'Could not save the route'); b.disabled = false; }
-        });
+            await callFlow(ENV.flows.read, Object.assign({ action: 'routeSave', id }, v, { keyword: '', step1: norm(v.step1), step2: norm(v.step2) }));
+            toast('Route saved'); routeAdding = false; await ensureRoutes(true); drawRoutes();
+          } catch (err) { toast(err.message || 'Could not save the route'); btn.disabled = false; }
+        };
+        const read = tr => { const g = f => tr.querySelector(`[data-f="${f}"]`); return { company: g('company').value, location: g('location').value, step1: g('step1').value.trim(), step2: g('step2').value.trim(), active: g('active').checked }; };
+        $('#routeAddBtn').onclick = () => { routeAdding = !routeAdding; drawRoutes(); if (routeAdding && $('#nrCompany')) $('#nrCompany').focus(); };
+        if (routeAdding) {
+          $('#nrCancel').onclick = () => { routeAdding = false; drawRoutes(); };
+          $('#nrSave').onclick = () => doSave({ company: $('#nrCompany').value, location: $('#nrLocation').value, step1: $('#nrStep1').value.trim(), step2: $('#nrStep2').value.trim(), active: $('#nrActive').checked }, '', $('#nrSave'));
+        }
+        document.querySelectorAll('[data-route-save]').forEach(b => b.onclick = () => { const i = Number(b.dataset.routeSave); doSave(read(b.closest('tr')), (ROUTES[i] && ROUTES[i].id) || '', b); });
         document.querySelectorAll('[data-route-del]').forEach(b => b.onclick = async () => {
           const r = ROUTES[Number(b.dataset.routeDel)]; if (!r || !confirm('Delete this route?')) return;
           b.disabled = true;
