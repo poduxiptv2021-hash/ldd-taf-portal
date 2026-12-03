@@ -440,14 +440,15 @@
     const deptKey = v => orgNorm(v);
     async function ensureBudgets(force) {
       if (BUDGETS_LOADED && !force) return;
-      try { const d = await callFlow(ENV.flows.read, { action: 'budgets' }); const arr = Array.isArray(d) ? d : (d.budgets || d.value || []); BUDGETS = arr.map(b => ({ department: String(b.department || b.Title || '').trim(), year: String(b.year || b.BudgetYear || ''), amount: Number(b.amount != null ? b.amount : b.AllocatedBudget) || 0 })); BUDGETS_LOADED = true; }
+      try { const d = await callFlowRetry(ENV.flows.read, { action: 'budgets' }); const arr = Array.isArray(d) ? d : (d.budgets || d.value || []); BUDGETS = arr.map(b => ({ department: String(b.department || b.Title || '').trim(), year: String(b.year || b.BudgetYear || ''), amount: Number(b.amount != null ? b.amount : b.AllocatedBudget) || 0 })); BUDGETS_LOADED = true; }
       catch (err) { console.warn('Department budgets not available', err); BUDGETS = BUDGETS || []; try { toast('Could not load department budgets: ' + (err.message || 'unknown error')); } catch (e) {} }
     }
+    const callFlowRetry = async (url, payload) => { try { return await callFlow(url, payload); } catch (err) { if (err && err.status === 401) throw err; await new Promise(r => setTimeout(r, 1200)); return callFlow(url, payload); } };
     let ROUTES = [], ROUTES_LOADED = false;
     const ROUTE_NOTE_HOD = 'HOD';
     async function ensureRoutes(force, quiet) {
       if (ROUTES_LOADED && !force) return;
-      try { const d = await callFlow(ENV.flows.read, { action: 'routes' }); const arr = Array.isArray(d) ? d : (d.routes || d.value || []); ROUTES = arr.map(r => ({ id: String(r.id != null ? r.id : (r.ID != null ? r.ID : '')), company: String(r.company || r.Title || '').trim(), location: (v => (!v || /^(any|all locations)$/i.test(v)) ? 'HQ' : /^site$/i.test(v) ? 'Sub - Site' : v)(String((v => (v && typeof v === 'object') ? (v.Value || v.value || '') : (v || ''))(r.location || r.LocationRule)).trim()), keyword: String(r.keyword || r.SiteKeyword || '').trim(), step1: String(r.step1 || r.Step1 || '').trim(), step2: String(r.step2 || r.Step2 || '').trim(), active: r.active != null ? !(r.active === false || /^(no|false|0)$/i.test(String(r.active))) : !(r.Active === false || /^(no|false|0)$/i.test(String(r.Active))) })); ROUTES_LOADED = true; }
+      try { const d = await callFlowRetry(ENV.flows.read, { action: 'routes' }); const arr = Array.isArray(d) ? d : (d.routes || d.value || []); ROUTES = arr.map(r => ({ id: String(r.id != null ? r.id : (r.ID != null ? r.ID : '')), company: String(r.company || r.Title || '').trim(), location: (v => (!v || /^(any|all locations)$/i.test(v)) ? 'HQ' : /^site$/i.test(v) ? 'Sub - Site' : v)(String((v => (v && typeof v === 'object') ? (v.Value || v.value || '') : (v || ''))(r.location || r.LocationRule)).trim()), keyword: String(r.keyword || r.SiteKeyword || '').trim(), step1: String(r.step1 || r.Step1 || '').trim(), step2: String(r.step2 || r.Step2 || '').trim(), active: r.active != null ? !(r.active === false || /^(no|false|0)$/i.test(String(r.active))) : !(r.Active === false || /^(no|false|0)$/i.test(String(r.Active))) })); ROUTES_LOADED = true; }
       catch (err) { console.warn('Approval routes not available', err); try { if (!quiet) toast('Could not load approval routes: ' + (err.message || 'unknown error')); } catch (e) {} }
     }
     function budgetFor(dept, year) { const b = BUDGETS.find(r => deptKey(r.department) === deptKey(dept) && String(r.year) === String(year)); return b ? b.amount : 0; }
@@ -537,7 +538,7 @@
         else if (r === 'applicant') { showLoading(); await refreshApps(); if (seq !== renderSeq) return; applicantHome(); }
         else if (r === 'new') { await ensureRoutes(false, true); if (seq !== renderSeq) return; applicationForm(); }
         else if (r === 'edit') { showLoading(); await Promise.all([loadApplication(currentId()), ensureRoutes(false, true)]); if (seq !== renderSeq) return; applicationForm(currentId()); }
-        else if (r === 'admin') { showLoading(); await Promise.all([refreshApps(), ensureBudgets(), ensureRoutes()]); if (seq !== renderSeq) return; adminList(); }
+        else if (r === 'admin') { showLoading(); await Promise.all([refreshApps(), ensureBudgets()]); if (seq !== renderSeq) return; adminList(); }
         else if (r === 'detail') {
           showLoading();
           const needApprovers = session.role === 'ldHead' && !FINAL_APPROVERS.length;
@@ -1361,8 +1362,13 @@
         $('#tabRoute').style.display = t === 'route' ? '' : 'none';
         [['apps', '#tabAppsBtn'], ['kpi', '#tabKpiBtn'], ['budget', '#tabBudgetBtn'], ['route', '#tabRouteBtn']].forEach(([k, id]) => { $(id).className = 'btn h-[40px] px-5 text-xs ' + (t === k ? 'btn-primary' : 'btn-ghost bg-white'); });
         if (t === 'kpi') drawKpi();
-        if (t === 'budget') drawBudgets();
-        if (t === 'route') drawRoutes();
+        const lazy = (box, loaded, ensure, draw, name) => {
+          if (loaded()) return draw();
+          $(box).innerHTML = `<div class="card text-center py-10 text-sm text-on-surface-variant">Loading ${name}...</div>`;
+          ensure().then(() => { if (sessionStorage.getItem('adminTab') === t && document.querySelector(box)) { if (loaded()) draw(); else $(box).innerHTML = `<div class="card text-center py-10 text-sm text-on-surface-variant">Could not load ${name}. <button type="button" class="btn btn-ghost h-[34px] px-4 text-xs bg-white" id="retryTab">Try again</button></div>`, $('#retryTab').onclick = () => showTab(t); } });
+        };
+        if (t === 'budget') lazy('#tabBudget', () => BUDGETS_LOADED, () => ensureBudgets(true), drawBudgets, 'department budgets');
+        if (t === 'route') lazy('#tabRoute', () => ROUTES_LOADED, () => ensureRoutes(true), drawRoutes, 'approval routes');
       }
       $('#tabAppsBtn').onclick = () => showTab('apps');
       $('#tabKpiBtn').onclick = () => showTab('kpi');
