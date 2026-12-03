@@ -1820,8 +1820,10 @@
       const rejStep = stopped && /rejected/i.test(status) ? (histFind(x, [/step 2 rejected/i]) ? 2 : (histFind(x, [/step 1 rejected/i]) ? 1 : 0)) : 0;
       const rejectNote = rejStep ? `Rejected at approval step ${rejStep}` : returnStatus;
       const stageSub = (st, i, completed, current) => {
-        const when = st.done ? fmtWhen((histFind(x, st.done) || {}).at) : (i === 0 ? fmtWhen(x.created || x.submittedAt) : '');
-        if (completed) return 'Completed' + (when ? ' &middot; ' + when : '') + (st.sub ? '<br><span style="opacity:.8">' + esc(st.sub) + '</span>' : '');
+        const ev = st.done ? (histFind(x, st.done) || {}) : {};
+        const when = st.done ? fmtWhen(ev.at) : (i === 0 ? fmtWhen(x.created || x.submittedAt) : '');
+        const cm = /comment:\s*([\s\S]+)$/i.exec(String(ev.text || '')); const cmt = cm ? cm[1].trim() : '';
+        if (completed) return 'Completed' + (when ? ' &middot; ' + when : '') + (st.sub ? '<br><span style="opacity:.8">' + esc(st.sub) + '</span>' : '') + (cmt ? '<br><span style="display:inline-block;margin-top:4px;padding:4px 8px;border-radius:6px;background:#ebf5d7;color:#10594f;font-size:11px;line-height:1.4">&ldquo;' + esc(cmt) + '&rdquo;</span>' : '');
         if (current) return (st.teams && st.sub ? 'Waiting for approval from<br><span style="opacity:.9">' + esc(st.sub) + '</span>' : 'Current stage');
         return 'Pending' + (st.teams && st.sub ? '<br><span style="opacity:.8">' + esc(st.sub) + '</span>' : '');
       };
