@@ -1797,12 +1797,12 @@
       const ri = routeInfo(x), two = !!ri.step2, off = two ? 1 : 0;
       const stages = [
         { label: '1. Application Submitted', sub: x.owner || '' },
-        { label: (two ? '2. Approval Step 1' : '2. Approval') + ' &middot; via Teams', sub: ri.step1, done: STEP1_DONE }
+        { label: (two ? '2. Approval Step 1' : '2. Approval') + ' &middot; via Teams', sub: ri.step1, done: STEP1_DONE, teams: true }
       ];
-      if (two) stages.push({ label: '3. Approval Step 2 &middot; via Teams', sub: ri.step2, done: STEP2_DONE });
-      stages.push({ label: (3 + off) + '. L&D Staff Review & Verification', sub: x.ldStaffEmail || '' });
-      stages.push({ label: (4 + off) + '. Head of L&D Concurrence', sub: x.ldHeadEmail || '' });
-      stages.push({ label: (5 + off) + '. Final Approval &middot; via Teams' + (x.finalApprover && x.finalApprover.label ? ' &mdash; ' + x.finalApprover.label : ''), sub: x.finalApprover && x.finalApprover.label ? '' : '' });
+      if (two) stages.push({ label: '3. Approval Step 2 &middot; via Teams', sub: ri.step2, done: STEP2_DONE, teams: true });
+      stages.push({ label: (3 + off) + '. L&D Staff Review & Verification', sub: x.ldStaffEmail || '', done: [/verified by l&d staff/i, /forwarded to head of l&d/i] });
+      stages.push({ label: (4 + off) + '. Head of L&D Concurrence', sub: x.ldHeadEmail || '', done: [/concurrence given by head of l&d/i, /given concurrence/i, /forwarded to .* through teams/i] });
+      stages.push({ label: (5 + off) + '. Final Approval &middot; via Teams' + (x.finalApprover && x.finalApprover.label ? ' &mdash; ' + x.finalApprover.label : ''), sub: '', done: [/final approved/i, /final approval completed/i, /approved by final approver/i, /approved by head of l&d/i, /application approved/i] });
       const status = canonicalStatus(x.status);
       const step1Done = !!histFind(x, STEP1_DONE) && two;
       const stateMap = {
@@ -1822,8 +1822,8 @@
       const stageSub = (st, i, completed, current) => {
         const when = st.done ? fmtWhen((histFind(x, st.done) || {}).at) : (i === 0 ? fmtWhen(x.created || x.submittedAt) : '');
         if (completed) return 'Completed' + (when ? ' &middot; ' + when : '') + (st.sub ? '<br><span style="opacity:.8">' + esc(st.sub) + '</span>' : '');
-        if (current) return (st.done && st.sub ? 'Waiting for approval from<br><span style="opacity:.9">' + esc(st.sub) + '</span>' : 'Current stage');
-        return 'Pending' + (st.done && st.sub ? '<br><span style="opacity:.8">' + esc(st.sub) + '</span>' : '');
+        if (current) return (st.teams && st.sub ? 'Waiting for approval from<br><span style="opacity:.9">' + esc(st.sub) + '</span>' : 'Current stage');
+        return 'Pending' + (st.teams && st.sub ? '<br><span style="opacity:.8">' + esc(st.sub) + '</span>' : '');
       };
       return `<div class="card !bg-white">
         <h2 class="text-[9px] font-extrabold uppercase tracking-widest text-on-surface-variant mb-6 border-b border-line pb-3">Approval Progress</h2>
