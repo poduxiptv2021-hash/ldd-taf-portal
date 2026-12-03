@@ -542,12 +542,12 @@
         else if (r === 'detail') {
           showLoading();
           const needApprovers = session.role === 'ldHead' && !FINAL_APPROVERS.length;
-          const [, approverData] = await Promise.all([
+          const [, , approverData] = await Promise.all([
             loadApplication(currentId()),
             session.role !== 'applicant' ? ensureBudgets() : null,
             needApprovers ? callFlow(ENV.flows.read, { action: 'approvers' }) : null
           ]);
-          console.log('approvers reply', approverData); if (approverData) { const arr = Array.isArray(approverData) ? approverData : (approverData.approvers || approverData.value || approverData.items || []); FINAL_APPROVERS = arr.map(x => ({ key: String(x.key || x.ApproverKey || ''), label: String(x.label || x.Title || x.key || '') })).filter(x => x.key); }
+          if (approverData) { const arr = Array.isArray(approverData) ? approverData : (approverData.approvers || approverData.value || approverData.items || []); FINAL_APPROVERS = arr.map(x => ({ key: String(x.key || x.ApproverKey || ''), label: String(x.label || x.Title || x.key || '') })).filter(x => x.key); }
           if (session.role === 'ldHead' && !FINAL_APPROVERS.length) { try { toast(needApprovers ? 'The final approver list came back empty.' : 'Final approvers were not loaded.'); } catch (e) {} }
           if (seq !== renderSeq) return;
           detail();
