@@ -454,7 +454,7 @@
     const fmtWhen = v => { try { return v ? new Intl.DateTimeFormat('en-MY', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v)) : ''; } catch (e) { return ''; } };
     const STEP1_DONE = [/step 1 approved/i, /approved by head of department/i, /hod approved/i, /approved by hod/i];
     const STEP2_DONE = [/step 2 approved/i];
-    const callFlowRetry = async (url, payload) => { try { return await callFlow(url, payload); } catch (err) { if (err && err.status === 401) throw err; await new Promise(r => setTimeout(r, 1200)); return callFlow(url, payload); } };
+    const callFlowRetry = async (url, payload) => { let last; for (let n = 0; n < 3; n++) { try { return await callFlow(url, payload); } catch (err) { last = err; const st = err && err.status; if (st && st < 500) throw err; if (!st && !(err instanceof TypeError) && !/Cannot reach/i.test(String(err && err.message))) throw err; await new Promise(r => setTimeout(r, 900 * (n + 1))); } } throw last; };
     let ROUTES = [], ROUTES_LOADED = false;
     const ROUTE_NOTE_HOD = 'HOD';
     async function ensureRoutes(force, quiet) {
@@ -487,12 +487,12 @@
     async function refreshApps() {
       let data = null;
       if (PREFETCH) { data = await PREFETCH; PREFETCH = null; }
-      if (!data) data = await callFlow(ENV.flows.read, { action: 'list' });
+      if (!data) data = await callFlowRetry(ENV.flows.read, { action: 'list' });
       APPS = data.applications || [];
     }
     async function loadApplication(id) {
       if (!id) throw new Error('No application selected.');
-      const data = await callFlow(ENV.flows.read, { action: 'detail', id });
+      const data = await callFlowRetry(ENV.flows.read, { action: 'detail', id });
       const index = APPS.findIndex(item => item.id === id);
       if (index >= 0) APPS[index] = data.application; else APPS.push(data.application);
     }
@@ -556,7 +556,7 @@
           const [, , approverData] = await Promise.all([
             loadApplication(currentId()),
             session.role !== 'applicant' ? ensureBudgets() : null,
-            needApprovers ? callFlow(ENV.flows.read, { action: 'approvers' }) : null
+            needApprovers ? callFlowRetry(ENV.flows.read, { action: 'approvers' }) : null
           ]);
           if (approverData) { const arr = Array.isArray(approverData) ? approverData : (approverData.approvers || approverData.value || approverData.items || []); FINAL_APPROVERS = arr.map(x => ({ key: String(x.key || x.ApproverKey || ''), label: String(x.label || x.Title || x.key || '') })).filter(x => x.key); }
           if (session.role === 'ldHead' && !FINAL_APPROVERS.length) { try { toast(needApprovers ? 'The final approver list came back empty.' : 'Final approvers were not loaded.'); } catch (e) {} }
@@ -629,7 +629,7 @@
           ? 'Your account is not registered for this portal. Please contact L&D.'
           : (err.message || 'Unable to sign in. Please try again.'));
       }
-      PREFETCH = callFlow(ENV.flows.read, { action: 'list' }).catch(() => null);
+      PREFETCH = callFlowRetry(ENV.flows.read, { action: 'list' }).catch(() => null);
       const directoryRole = ROLE_MAP[me.role] || 'applicant';
       let role = 'applicant';
       if (portalRole === 'admin') {
