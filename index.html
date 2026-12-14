@@ -462,6 +462,12 @@
       try { const d = await callFlowRetry(ENV.flows.read, { action: 'routes' }); const arr = Array.isArray(d) ? d : (d.routes || d.value || []); ROUTES = arr.map(r => ({ id: String(r.id != null ? r.id : (r.ID != null ? r.ID : '')), company: String(r.company || r.Title || '').trim(), location: (v => (!v || /^(any|all locations)$/i.test(v)) ? 'HQ' : /^site$/i.test(v) ? 'Sub - Site' : v)(String((v => (v && typeof v === 'object') ? (v.Value || v.value || '') : (v || ''))(r.location || r.LocationRule)).trim()), keyword: String(r.keyword || r.SiteKeyword || '').trim(), step1: String(r.step1 || r.Step1 || '').trim(), step2: String(r.step2 || r.Step2 || '').trim(), active: r.active != null ? !(r.active === false || /^(no|false|0)$/i.test(String(r.active))) : !(r.Active === false || /^(no|false|0)$/i.test(String(r.Active))) })); ROUTES_LOADED = true; }
       catch (err) { console.warn('Approval routes not available', err); try { if (!quiet) toast('Could not load approval routes: ' + (err.message || 'unknown error')); } catch (e) {} }
     }
+    let FA_ROWS = [], FA_LOADED = false;
+    async function ensureFa(force) {
+      if (FA_LOADED && !force) return;
+      try { const d = await callFlowRetry(ENV.flows.read, { action: 'approverList' }); const arr = Array.isArray(d) ? d : (d.approvers || d.value || d.items || []); FA_ROWS = arr.map(r => ({ id: String(r.id != null ? r.id : (r.ID != null ? r.ID : '')), name: String(r.name || r.Title || '').trim(), key: String(r.key || r.ApproverKey || '').trim(), email: String(r.email || r.ApproverEmail || '').trim(), order: Number(r.order != null ? r.order : r.SortOrder) || 0, active: r.active != null ? !(r.active === false || /^(no|false|0)$/i.test(String(r.active))) : !(r.Active === false || (r.Active && r.Active.Value === 'No') || /^(no|false|0)$/i.test(String(r.Active))) })).sort((a, b) => a.order - b.order); FA_LOADED = true; }
+      catch (err) { console.warn('Final approvers not available', err); }
+    }
     function budgetFor(dept, year) { const b = BUDGETS.find(r => deptKey(r.department) === deptKey(dept) && String(r.year) === String(year)); return b ? b.amount : 0; }
     function apps() { return APPS; }
     function saveApps() { /* nothing to save locally: data is stored in SharePoint through Power Automate */ }
@@ -1120,7 +1126,7 @@
               </div>
             </div>
           </div>
-          <div class="flex gap-2 mb-6"><button type="button" id="tabAppsBtn">Applications</button><button type="button" id="tabKpiBtn">Department KPIs</button><button type="button" id="tabBudgetBtn">Department Budgets</button><button type="button" id="tabRouteBtn">Approval Routes</button></div>
+          <div class="flex gap-2 mb-6"><button type="button" id="tabAppsBtn">Applications</button><button type="button" id="tabKpiBtn">Department KPIs</button><button type="button" id="tabBudgetBtn">Department Budgets</button><button type="button" id="tabRouteBtn">Approval Routes</button><button type="button" id="tabFaBtn">Final Approvers</button></div>
           <div id="tabApps">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
             <div class="card stat-card">
@@ -1154,6 +1160,7 @@
           <div id="tabKpi" style="display:none"></div>
           <div id="tabBudget" style="display:none"></div>
           <div id="tabRoute" style="display:none"></div>
+          <div id="tabFa" style="display:none"></div>
         </div>`;
       const view = { page: 1 };
       const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -1348,7 +1355,7 @@
             <div class="text-[10px] font-bold uppercase tracking-widest text-primary mb-3">How approval routes work</div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px 28px">
               ${tip(1, 'The participant decides the route', 'The company and work location of the <b>participant</b> (not the person submitting) pick the route.')}
-              ${tip(2, 'Location rule', '<b>HQ</b>: Pelaburan Hartanah Berhad.<br><b>Sub - HQ</b>: Facility Management / Property Ventures / Asset Management  staff whose work location at "Dataran PHB".<br><b>Sub - Site</b>: those sub companies at any other location.')}
+              ${tip(2, 'Location rule', '<b>HQ</b>: Pelaburan Hartanah Berhad and PHB Asset Management Berhad (no location check).<br><b>Sub - HQ</b>: Facility Management / Property Ventures staff whose work location contains "Dataran PHB".<br><b>Sub - Site</b>: those two companies at any other location.')}
               ${tip(3, 'Approvers', 'Step 1 goes first, then Step 2 if it is filled, then the application reaches L&amp;D. Type <b>HOD</b> to use the HOD email entered by the applicant, or enter an approver email.')}
             </div>
           </div>
@@ -1393,13 +1400,67 @@
           catch (err) { toast(err.message || 'Could not delete the route'); b.disabled = false; }
         });
       }
+      let faAdding = false;
+      function drawFa() {
+        const th = 'padding:10px 12px;text-align:left;font-size:10px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap', td = 'padding:8px 12px;font-size:13px;border-top:1px solid #d6eaaf;vertical-align:middle';
+        const inp = 'class="text-sm" style="width:100%;min-width:190px"';
+        const lbl = 'class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant" style="display:block"';
+        const missing = FA_ROWS.filter(r => r.active && !r.email).length;
+        const row = (r, i) => `<tr data-frow="${i}"><td style="${td}"><input data-f="name" ${inp} placeholder="Position or name" value="${escHtml(r.name)}"></td><td style="${td}"><input data-f="email" ${inp} placeholder="approver email" value="${escHtml(r.email)}"></td><td style="${td}"><input data-f="order" type="number" min="0" step="1" class="text-sm" style="width:70px" value="${r.order || ''}"></td><td style="${td};text-align:center"><input type="checkbox" data-f="active" ${r.active ? 'checked' : ''}></td><td style="${td};white-space:nowrap;text-align:right"><button type="button" class="btn btn-primary h-[34px] px-4 text-xs" data-fa-save="${i}">Save</button> <button type="button" class="btn btn-ghost h-[34px] px-3 text-xs bg-white" data-fa-del="${i}">Delete</button></td></tr>`;
+        $('#tabFa').innerHTML = `
+          <div class="card mb-4 !p-5">
+            <div class="text-[10px] font-bold uppercase tracking-widest text-primary mb-2">About the final approver list</div>
+            <p class="text-xs text-on-surface-variant" style="line-height:1.6;max-width:760px">When the Head of L&amp;D concurs with an application, they choose a final approver from this list and that person receives a Teams approval. Only <b>active</b> approvers with an email appear in the dropdown. Lower order numbers are listed first. Untick Active instead of deleting if someone is only away for a while.</p>
+            ${missing ? `<p class="text-xs mt-3" style="color:#b91c1c;font-weight:600">${missing} active approver${missing === 1 ? ' has' : 's have'} no email yet. Add an email, or untick Active.</p>` : ''}
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <span class="text-xs text-on-surface-variant">${FA_ROWS.length} approver${FA_ROWS.length === 1 ? '' : 's'}</span>
+            <button type="button" class="btn ${faAdding ? 'btn-ghost bg-white' : 'btn-primary'} h-[38px] px-5 text-xs" id="faAddBtn">${faAdding ? 'Cancel' : '+ Add approver'}</button>
+          </div>
+          ${faAdding ? `<div class="card mb-4 !p-5" style="border:1px solid #92d050">
+            <div class="text-sm font-bold mb-3" style="color:#173049">New final approver</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px">
+              <label ${lbl}>Position or name<input id="nfName" class="text-sm" style="display:block;width:100%;margin-top:4px" placeholder="e.g. Chief Executive Officer"></label>
+              <label ${lbl}>Email<input id="nfEmail" class="text-sm" style="display:block;width:100%;margin-top:4px" placeholder="name@phb.com.my"></label>
+              <label ${lbl}>Order<input id="nfOrder" type="number" min="0" step="1" class="text-sm" style="display:block;width:100%;margin-top:4px" value="${(FA_ROWS.reduce((m, r) => Math.max(m, r.order), 0) || 0) + 1}"></label>
+            </div>
+            <div class="flex items-center justify-between mt-4"><label class="text-xs" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="nfActive" checked> Active</label><div class="flex gap-2"><button type="button" class="btn btn-ghost h-[36px] px-4 text-xs bg-white" id="nfCancel">Cancel</button><button type="button" class="btn btn-primary h-[36px] px-5 text-xs" id="nfSave">Save approver</button></div></div>
+          </div>` : ''}
+          <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px"><thead><tr style="color:#4a5d6b"><th style="${th}">Position or name</th><th style="${th}">Email</th><th style="${th}">Order</th><th style="${th};text-align:center">Active</th><th style="${th}"></th></tr></thead><tbody>${FA_ROWS.map(row).join('') || `<tr><td colspan="5" style="${td};text-align:center;padding:30px;color:#4a5d6b">No final approvers yet. Click "+ Add approver".</td></tr>`}</tbody></table></div>`;
+        const mailOk = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+        const slug = v => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+        const doSave = async (v, id, key, btn) => {
+          if (!v.name) return toast('Please enter the position or name');
+          if (v.active && !mailOk(v.email)) return toast('An active approver needs a valid email address');
+          if (v.email && !mailOk(v.email)) return toast('Please enter a valid email address');
+          btn.disabled = true;
+          try {
+            await callFlow(ENV.flows.read, { action: 'approverSave', id, key: key || slug(v.name), name: v.name, email: v.email.toLowerCase(), order: v.order, active: v.active });
+            toast('Approver saved'); faAdding = false; FINAL_APPROVERS = []; await ensureFa(true); drawFa();
+          } catch (err) { toast(err.message || 'Could not save the approver'); btn.disabled = false; }
+        };
+        const read = tr => { const g = f => tr.querySelector(`[data-f="${f}"]`); return { name: g('name').value.trim(), email: g('email').value.trim(), order: Number(g('order').value) || 0, active: g('active').checked }; };
+        $('#faAddBtn').onclick = () => { faAdding = !faAdding; drawFa(); if (faAdding && $('#nfName')) $('#nfName').focus(); };
+        if (faAdding) {
+          $('#nfCancel').onclick = () => { faAdding = false; drawFa(); };
+          $('#nfSave').onclick = () => doSave({ name: $('#nfName').value.trim(), email: $('#nfEmail').value.trim(), order: Number($('#nfOrder').value) || 0, active: $('#nfActive').checked }, '', '', $('#nfSave'));
+        }
+        document.querySelectorAll('[data-fa-save]').forEach(b => b.onclick = () => { const r = FA_ROWS[Number(b.dataset.faSave)]; if (r) doSave(read(b.closest('tr')), r.id, r.key, b); });
+        document.querySelectorAll('[data-fa-del]').forEach(b => b.onclick = async () => {
+          const r = FA_ROWS[Number(b.dataset.faDel)]; if (!r || !confirm('Delete this final approver? Applications already sent to them are not affected.')) return;
+          b.disabled = true;
+          try { await callFlow(ENV.flows.read, { action: 'approverDelete', id: r.id }); toast('Approver deleted'); FINAL_APPROVERS = []; await ensureFa(true); drawFa(); }
+          catch (err) { toast(err.message || 'Could not delete the approver'); b.disabled = false; }
+        });
+      }
       function showTab(t) {
         sessionStorage.setItem('adminTab', t);
         $('#tabApps').style.display = t === 'apps' ? '' : 'none';
         $('#tabKpi').style.display = t === 'kpi' ? '' : 'none';
         $('#tabBudget').style.display = t === 'budget' ? '' : 'none';
         $('#tabRoute').style.display = t === 'route' ? '' : 'none';
-        [['apps', '#tabAppsBtn'], ['kpi', '#tabKpiBtn'], ['budget', '#tabBudgetBtn'], ['route', '#tabRouteBtn']].forEach(([k, id]) => { $(id).className = 'btn h-[40px] px-5 text-xs ' + (t === k ? 'btn-primary' : 'btn-ghost bg-white'); });
+        $('#tabFa').style.display = t === 'fa' ? '' : 'none';
+        [['apps', '#tabAppsBtn'], ['kpi', '#tabKpiBtn'], ['budget', '#tabBudgetBtn'], ['route', '#tabRouteBtn'], ['fa', '#tabFaBtn']].forEach(([k, id]) => { $(id).className = 'btn h-[40px] px-5 text-xs ' + (t === k ? 'btn-primary' : 'btn-ghost bg-white'); });
         if (t === 'kpi') drawKpi();
         const lazy = (box, loaded, ensure, draw, name) => {
           if (loaded()) return draw();
@@ -1407,15 +1468,17 @@
           ensure().then(() => { if (sessionStorage.getItem('adminTab') === t && document.querySelector(box)) { if (loaded()) draw(); else $(box).innerHTML = `<div class="card text-center py-10 text-sm text-on-surface-variant">Could not load ${name}. <button type="button" class="btn btn-ghost h-[34px] px-4 text-xs bg-white" id="retryTab">Try again</button></div>`, $('#retryTab').onclick = () => showTab(t); } });
         };
         if (t === 'budget') lazy('#tabBudget', () => BUDGETS_LOADED, () => ensureBudgets(true), drawBudgets, 'department budgets');
+        if (t === 'fa') lazy('#tabFa', () => FA_LOADED, () => ensureFa(true), drawFa, 'final approvers');
         if (t === 'route') lazy('#tabRoute', () => ROUTES_LOADED, () => ensureRoutes(true), drawRoutes, 'approval routes');
       }
       $('#tabAppsBtn').onclick = () => showTab('apps');
       $('#tabKpiBtn').onclick = () => showTab('kpi');
       $('#tabBudgetBtn').onclick = () => showTab('budget');
       $('#tabRouteBtn').onclick = () => showTab('route');
+      $('#tabFaBtn').onclick = () => showTab('fa');
       $('#refreshAdminBtn').onclick = () => route('admin');
       draw();
-      showTab(['kpi', 'budget', 'route'].includes(sessionStorage.getItem('adminTab')) ? sessionStorage.getItem('adminTab') : 'apps');
+      showTab(['kpi', 'budget', 'route', 'fa'].includes(sessionStorage.getItem('adminTab')) ? sessionStorage.getItem('adminTab') : 'apps');
     }
 
     function bindApplicantEditButtons() {
