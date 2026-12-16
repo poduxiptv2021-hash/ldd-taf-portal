@@ -552,7 +552,7 @@
         if (r === 'welcome') welcome();
         else if (r === 'login') await login();
         else if (!session) route('welcome');
-        else if (r === 'applicant') { showLoading(); await refreshApps(); if (seq !== renderSeq) return; applicantHome(); }
+        else if (r === 'applicant') { showLoading(); await Promise.all([refreshApps(), ensureElearn()]); if (seq !== renderSeq) return; applicantHome(); }
         else if (r === 'new') { await ensureRoutes(false, true); if (seq !== renderSeq) return; applicationForm(); }
         else if (r === 'edit') { showLoading(); await Promise.all([loadApplication(currentId()), ensureRoutes(false, true)]); if (seq !== renderSeq) return; applicationForm(currentId()); }
         else if (r === 'admin') { showLoading(); await Promise.all([refreshApps(), ensureBudgets()]); if (seq !== renderSeq) return; adminList(); }
@@ -667,11 +667,90 @@
 
     const hFmt = n => String(Math.round((Number(n) || 0) * 10) / 10);
     const hRound = n => Math.round((Number(n) || 0) * 10) / 10;   // hours keep one decimal (30 min = 0.5)
-    // KPI rating scale (High Impact Training): 4 = target + 4 hrs (20 when target is 16); 3 = met target (16); 2 = within 2 hrs below target (14); 1 = below that (under 14, incl. under 12). Rating 5 also needs the mandatory e-learning module, which is not tracked here.
-    const hScore = (a, t) => (!(a > 0) || !(t > 0)) ? 0 : a >= t + 4 ? 4 : a >= t ? 3 : a >= t - 2 ? 2 : 1;
-    const hStatus = (a, t) => { const n = hScore(a, t); return n === 4 ? ['4 - Exceeded', '#0b4a2f', '#92d050'] : n === 3 ? ['3 - Met Target', '#166534', '#d6eaaf'] : n === 2 ? ['2 - Near Target', '#7a5a00', '#fff1a8'] : n === 1 ? ['1 - Below Target', '#9b1c12', '#fbe3df'] : ['Not Started', '#555', '#e9ecef']; };
-    const ratingLegend = () => { const rows = [[5, 'Base + completion of mandatory e-learning module (PHBLearn or KnowBe4)', '#0b4a2f', '#55930a', ' <i style="font-style:normal;opacity:.7">- added once e-learning data is imported</i>'], [4, 'Completed 20 training hours (target + 4)', '#0b4a2f', '#92d050', ''], [3, 'Completed minimum 16 training hours (target met)', '#166534', '#d6eaaf', ''], [2, 'Completed 14 training hours (within 2 hrs of target)', '#7a5a00', '#fff1a8', ''], [1, 'Completed less than 14 training hours', '#9b1c12', '#fbe3df', '']]; return `<div class="card mt-4 !p-4"><span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant block mb-2">What the KPI rating means &middot; High Impact Training</span>${rows.map(r => `<div style="display:flex;align-items:center;gap:10px;padding:4px 0;font-size:12px"><span style="flex:none;width:26px;height:26px;border-radius:50%;background:${r[3]};color:${r[2]};font-weight:800;display:inline-flex;align-items:center;justify-content:center">${r[0]}</span><span>${r[1]}${r[4]}</span></div>`).join('')}<p class="text-[11px] text-on-surface-variant mt-2">Hours are counted from the person's total for the training year. If a person's target is not 16 hours, the levels move with their target.</p></div>`; };
-    const hPill = (a, t) => { const [l, c, b] = hStatus(a, t); return `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${b};color:${c};font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase">${l}</span>`; };
+    // KPI rating (High Impact Training) is worked out per department, not per person:
+    // 1 = fewer than 70% of staff complete the minimum 16 hours; 2 = 70% or more; 3 (Base) = all staff comply;
+    // 4 = Base + at least 1 staff with a professional certificate; 5 (Stretch) = Base + at least 3 staff with a certificate.
+    const unitRating = (n, pct, certs) => !n ? 0 : pct < 70 ? 1 : pct < 100 ? 2 : certs >= 3 ? 5 : certs >= 1 ? 4 : 3;
+    const RATING_UI = { 0: ['No staff', '#555', '#e9ecef'], 1: ['1 - Below 70%', '#9b1c12', '#fbe3df'], 2: ['2 - 70% or more', '#7a5a00', '#fff1a8'], 3: ['3 - Base', '#166534', '#d6eaaf'], 4: ['4 - Base + 1 certificate', '#0b4a2f', '#92d050'], 5: ['5 - Stretch', '#fff', '#297d53'] };
+    const ratingPill = r => { const [l, c, b] = RATING_UI[r] || RATING_UI[0]; return `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${b};color:${c};font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap">${l}</span>`; };
+    const ratingLegend = () => { const rows = [[5, 'Stretch: Base + 3 staff complete a professional certificate'], [4, 'Base + 1 staff completes a professional certificate'], [3, 'Base: all staff comply with the minimum 16 training hours'], [2, '70% or more of staff comply with the minimum 16 training hours'], [1, 'Fewer than 70% of staff comply with the minimum 16 training hours']]; return `<div class="card mt-4 !p-4"><span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant block mb-2">What the KPI rating means &middot; High Impact Training (per department)</span>${rows.map(r => `<div style="display:flex;align-items:center;gap:10px;padding:4px 0;font-size:12px"><span style="flex:none;min-width:150px">${ratingPill(r[0])}</span><span>${r[1]}</span></div>`).join('')}<p class="text-[11px] text-on-surface-variant mt-2">The rating is for the whole department (or the company, for non-PHB staff). Staff are everyone active in the staff directory; a person complies once their total hours (application hours plus completed PHBLearn and KnowBe4 e-learning) reach their minimum target (16 by default). A professional certificate counts once L&amp;D marks it as Obtained in Section E of the person's application.</p></div>`; };
+    const hPill = (a, t) => { const ok = a >= t && t > 0, [c, b, l] = ok ? ['#166534', '#d6eaaf', 'Complied'] : a > 0 ? ['#7a5a00', '#fff1a8', 'In progress'] : ['#555', '#e9ecef', 'Not started']; return `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${b};color:${c};font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase">${l}</span>`; };
+    // Staff directory (active staff only) is the denominator for the department rating.
+    let STAFF = [], STAFF_LOADED = false;
+    async function ensureStaff(force) {
+      if (STAFF_LOADED && !force) return;
+      try {
+        const d = await callFlowRetry(ENV.flows.read, { action: 'staffList' }); const arr = Array.isArray(d) ? d : (d.staff || d.value || d.items || []);
+        STAFF = arr.map(r => ({ name: String(r.name || r.Title || '').trim(), email: String(r.email || r.Email || '').trim().toLowerCase(), employeeNo: String(r.employeeNo || r.EmployeeNo || '').trim(), company: String(r.company || r.Company || '').trim(), department: String(r.department || r.Department || '').trim(), position: String(r.position || r.Position || '').trim() })).filter(r => r.name || r.email); STAFF_LOADED = true;
+      } catch (err) { console.warn('Staff list not available', err); }
+    }
+    // E-learning (PHBLearn and KnowBe4): completed courses only, imported by L&D each month from the platforms' CSV reports.
+    let ELEARN = [], ELEARN_LOADED = false;
+    async function ensureElearn(force) {
+      if (ELEARN_LOADED && !force) return;
+      try {
+        const d = await callFlowRetry(ENV.flows.read, { action: 'elearnList' }); const arr = Array.isArray(d) ? d : (d.records || d.value || d.items || []);
+        ELEARN = arr.map(r => ({ email: String(r.email || r.Email || '').trim().toLowerCase(), platform: String(r.platform || r.Platform || '').trim(), hours: Number(r.hours != null ? r.hours : r.Hours) || 0, year: String(r.year || r.Year || '').trim() })).filter(r => r.email); ELEARN_LOADED = true;
+      } catch (err) { console.warn('E-learning records not available', err); }
+    }
+    const elearnHours = (email, year) => { const e = String(email || '').trim().toLowerCase(); return e ? Math.round(ELEARN.filter(r => r.email === e && (!year || r.year === String(year))).reduce((t, r) => t + r.hours, 0) * 100) / 100 : 0; };
+    function parseCsv(t) {
+      t = String(t || '').replace(/^﻿/, ''); const rows = []; let row = [], f = '', q = false;
+      for (let i = 0; i < t.length; i++) {
+        const c = t[i];
+        if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+        else if (c === '"') q = true;
+        else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+        else f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    // Reads a PHBLearn or KnowBe4 CSV report and keeps only Completed rows.
+    function parseElearn(text) {
+      const rows = parseCsv(text); if (rows.length < 2) throw new Error('The file is empty.');
+      const head = rows[0].map(h => h.trim().toLowerCase()), ix = n => head.indexOf(n);
+      const kb = ix('email') >= 0 && ix('total time spent') >= 0, ph = ix('user id') >= 0 && ix('learning hours (hours)') >= 0;
+      if (!kb && !ph) throw new Error('This does not look like a PHBLearn or KnowBe4 report. Expected columns were not found.');
+      const platform = kb ? 'KnowBe4' : 'PHBLearn', recs = []; let completed = 0;
+      rows.slice(1).forEach(r => {
+        const g = n => String(r[ix(n)] == null ? '' : r[ix(n)]).trim();
+        const status = kb ? g('training status') : g('status'); if (!/^completed$/i.test(status)) return; completed++;
+        const email = (kb ? g('email') : g('user id')).toLowerCase(), course = kb ? g('content name') : g('content title'), campaign = kb ? g('campaign name') : '';
+        const done = (kb ? g('completed on (utc)') : g('completed date')).slice(0, 10);
+        let hours = 0;
+        if (kb) { const m = g('total time spent').match(/^(\d+):(\d{2}):(\d{2})$/); hours = m ? Number(m[1]) + Number(m[2]) / 60 + Number(m[3]) / 3600 : 0; } else hours = parseFloat(g('learning hours (hours)')) || 0;
+        if (!email || !course) return;
+        recs.push({ key: [platform, email, campaign.slice(0, 40), course.slice(0, 150)].join('|').toLowerCase(), platform, email, course, campaign, hours: Math.round(hours * 100) / 100, completed: done, year: done.slice(0, 4) });
+      });
+      return { platform, total: rows.length - 1, completed, recs };
+    }
+    // One unit (a department, or a company for non-PHB staff) for one year. apps = that unit's applications already filtered by year.
+    function unitKpi(unit, apps, year) {
+      const people = [], byE = {}, byN = {}, byM = {};
+      const nz = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      apps.forEach(x => {
+        const pp = x.participant || {}, l = x.ld || {}, c = total(x.program || {});
+        const keys = [['e', nz(pp.email)], ['n', nz(pp.employeeNo)], ['m', nz(pp.name)]].filter(k => k[1]);
+        let P = keys.map(k => (k[0] === 'e' ? byE : k[0] === 'n' ? byN : byM)[k[1]]).find(Boolean);
+        if (!P) { P = { name: pp.name || pp.email || x.id, email: nz(pp.email), n: 0, cost: 0, t: 0, a: 0, cert: '' }; people.push(P); }
+        keys.forEach(k => { (k[0] === 'e' ? byE : k[0] === 'n' ? byN : byM)[k[1]] = P; });
+        P.n++; P.cost += c; P.t = Math.max(P.t, Number(l.targetHours) || 0);
+        if (countsHours(x)) { P.a = Math.max(P.a, Number(l.achievedHours) || 0); if (/^obtained$/i.test(String(l.certStatus || '')) && String(l.certName || '').trim()) P.cert = String(l.certName).trim(); }
+      });
+      const staff = STAFF.filter(m => deptKey(orgUnit(m)) === deptKey(unit));
+      const matched = new Set();
+      const rows = (staff.length ? staff.map(m => {
+        const P = byE[nz(m.email)] || byN[nz(m.employeeNo)] || byM[nz(m.name)] || null; if (P) matched.add(P);
+        const e = elearnHours(m.email, year), ap = P ? P.a : 0; return { name: m.name || m.email, position: m.position, n: P ? P.n : 0, cost: P ? P.cost : 0, t: (P && P.t) || DEFAULT_TARGET_HOURS, app: ap, e, a: Math.round((ap + e) * 10) / 10, cert: P ? P.cert : '' };
+      }) : people.map(P => { const e = elearnHours(P.email, year); return { name: P.name, position: '', n: P.n, cost: P.cost, t: P.t || DEFAULT_TARGET_HOURS, app: P.a, e, a: Math.round((P.a + e) * 10) / 10, cert: P.cert }; }));
+      rows.forEach(r => { r.ok = r.t > 0 && r.a >= r.t; r.pct = r.t ? Math.min(100, Math.round(r.a / r.t * 100)) : 0; });
+      rows.sort((a, b) => a.name.localeCompare(b.name));
+      const n = rows.length, ok = rows.filter(r => r.ok).length, certs = rows.filter(r => r.cert).length, pct = n ? Math.round(ok / n * 100) : 0;
+      return { unit, rows, n, ok, certs, pct, rating: unitRating(n, pct, certs), fromDirectory: staff.length > 0, cost: sum0(apps), apps: apps.length };
+    }
+    const sum0 = a => a.reduce((t, x) => t + total(x.program || {}), 0);
     const hGap = (a, t) => { const g = Math.round((a - t) * 10) / 10; return `<b style="color:${g >= 0 ? '#166534' : '#b91c1c'}">${g > 0 ? '+' : ''}${hFmt(g)}</b>`; };   // gap = achieved - target (+ means above target)
     const DEFAULT_TARGET_HOURS = 16;   // used when L&D has not entered a target yet
     let HOD_APPS = null, hodYear = String(new Date().getFullYear());
@@ -681,18 +760,19 @@
       const year = String(new Date().getFullYear());
       const target = Math.max(0, ...mine.map(x => Number(x.ld && x.ld.targetHours) || 0)) || DEFAULT_TARGET_HOURS;
       const done = mine.filter(x => countsHours(x) && String((x.program && x.program.start) || '').slice(0, 4) === year && Number(x.ld && x.ld.achievedHours) > 0);
-      const achieved = Math.max(0, ...done.map(x => Number(x.ld.achievedHours)));
+      const appHrs = Math.max(0, ...done.map(x => Number(x.ld.achievedHours))), elHrs = elearnHours(session && session.email, year), achieved = Math.round((appHrs + elHrs) * 10) / 10;
       const pct = Math.min(100, Math.round(achieved / target * 100)), left = Math.max(0, target - achieved), over = achieved - target;
       const color = pct >= 80 ? '#166534' : pct >= 40 ? '#b45309' : '#b91c1c';
       let prev = 0;   // each training's own hours = its running total minus the running total before it
       const lines = [...done].sort((p, q) => String(p.created || '').localeCompare(String(q.created || ''))).map(x => { const tot = Number(x.ld.achievedHours), hrs = Math.max(0, tot - prev); prev = Math.max(prev, tot); return `<span class="block">${esc(x.program.title || x.id)} &middot; <b>${hrs} hrs</b></span>`; }).join('');
-      return `<div class="card mb-4 !p-5"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant block mb-1">My training hours &middot; ${year} to date</span><strong class="text-3xl font-extrabold text-primary">${hFmt(achieved)}</strong><span class="text-sm text-on-surface-variant"> of ${target} hrs</span></div><div class="text-right text-xs text-on-surface-variant">${over >= 0 ? hPill(achieved, target) + '<br><b style="color:#166534;font-size:15px">+' + hFmt(over) + ' hrs</b> above target' : `<b style="color:${color};font-size:18px">${pct}%</b><br>${hFmt(left)} hrs to go`}</div></div><span style="display:block;background:#e3efcf;border-radius:999px;height:10px"><span style="display:block;height:10px;border-radius:999px;width:${pct}%;background:${color}"></span></span>${achieved > 0 ? '' : '<div class="text-[11px] text-on-surface-variant mt-3">No training hours recorded yet this year.</div>'}</div>`;
+      return `<div class="card mb-4 !p-5"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant block mb-1">My training hours &middot; ${year} to date</span><strong class="text-3xl font-extrabold text-primary">${hFmt(achieved)}</strong><span class="text-sm text-on-surface-variant"> of ${target} hrs</span></div><div class="text-right text-xs text-on-surface-variant">${over >= 0 ? hPill(achieved, target) + '<br><b style="color:#166534;font-size:15px">+' + hFmt(over) + ' hrs</b> above target' : `<b style="color:${color};font-size:18px">${pct}%</b><br>${hFmt(left)} hrs to go`}</div></div><span style="display:block;background:#e3efcf;border-radius:999px;height:10px"><span style="display:block;height:10px;border-radius:999px;width:${pct}%;background:${color}"></span></span>${achieved > 0 ? '' : '<div class="text-[11px] text-on-surface-variant mt-3">No training hours recorded yet this year.</div>'}${elHrs > 0 ? `<div class="text-[11px] text-on-surface-variant mt-3">Includes ${hFmt(elHrs)} hrs of completed e-learning (PHBLearn / KnowBe4).</div>` : ''}</div>`;
     }
     async function loadHodKpi() {
       const box = $('#hodKpi');
       box.innerHTML = '<div class="card text-sm text-on-surface-variant py-10 text-center">Loading department KPIs...</div>';
       try {
         if (!HOD_APPS) { const d = await callFlow(ENV.flows.read, { action: 'deptList' }); HOD_APPS = d.applications || []; }
+        await Promise.all([ensureStaff(), ensureElearn()]);
         drawHodKpi();
       } catch (err) { box.innerHTML = `<div class="card text-sm">${esc(err.message || 'Could not load department KPIs')}</div>`; }
     }
@@ -701,24 +781,16 @@
       const col = p => p >= 80 ? '#166534' : p >= 40 ? '#b45309' : '#b91c1c';
       const all = HOD_APPS || [], years = [...new Set(all.map(x => String((x.program && x.program.start) || '').slice(0, 4)).filter(Boolean))].sort().reverse();
       const list = all.filter(x => !hodYear || String((x.program && x.program.start) || '').slice(0, 4) === hodYear);
-      const people = {}; let budget = 0, spent = 0, ok = 0, prog = 0, bad = 0;
-      list.forEach(x => {
-        const pp = x.participant || {}, l = x.ld || {}, st = canonicalStatus(x.status), c = total(x.program || {});
-        const key = String(pp.name || pp.employeeNo || '').replace(/\s+/g, ' ').trim().toLowerCase() || x.id;
-        const p = people[key] || (people[key] = { name: pp.name || key, n: 0, cost: 0, t: 0, a: 0 });
-        p.n++; p.cost += c; p.t = Math.max(p.t, Number(l.targetHours) || 0);
-        if (st === 'Approved') ok++; else if (st === 'Rejected' || st === 'Returned to Applicant') bad++; else prog++;
-        if (countsHours(x)) { p.a = Math.max(p.a, Number(l.achievedHours) || 0); spent += c; }
-        budget = Math.max(budget, Number(l.approvedBudget) || 0);
-      });
-      const rows = Object.values(people).map(p => (p.t = p.t || DEFAULT_TARGET_HOURS, p.pct = Math.min(100, Math.round(p.a / p.t * 100)), p)).sort((a, b) => a.name.localeCompare(b.name));
-      const T = rows.reduce((t, p) => t + p.t, 0), A = rows.reduce((t, p) => t + p.a, 0), MET = rows.filter(p => p.t > 0 && p.a >= p.t).length, COST = rows.reduce((t, p) => t + p.cost, 0);
+      let budget = 0, spent = 0, ok = 0, prog = 0, bad = 0;
+      list.forEach(x => { const st = canonicalStatus(x.status), c = total(x.program || {}); if (st === 'Approved') ok++; else if (st === 'Rejected' || st === 'Returned to Applicant') bad++; else prog++; if (countsHours(x)) spent += c; budget = Math.max(budget, Number((x.ld || {}).approvedBudget) || 0); });
+      const dept = orgUnit(session.profile) || 'My department';
+      const U = unitKpi(dept, list, hodYear), rows = U.rows, COST = U.cost, A = rows.reduce((t, p) => t + p.a, 0);
       const card = (label, value, note) => `<div class="card stat-card"><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">${label}</span><strong class="text-2xl font-extrabold text-primary">${value}</strong><span class="text-[11px] text-on-surface-variant mt-2 block">${note}</span></div>`;
       const th = 'padding:10px 12px;text-align:left;font-size:10px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap', td = 'padding:10px 12px;font-size:12px;border-top:1px solid #d6eaaf;white-space:nowrap';
-      const dept = orgUnit(session.profile) || 'My department';
-      $('#hodKpi').innerHTML = `<div class="card mb-4 !p-4 flex flex-wrap items-end gap-4"><div><span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant block">Department</span><strong class="text-base">${esc(dept)}</strong></div><label class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Training year<select id="hodYear" class="btn py-2 px-3 text-xs h-[40px] bg-white !border !border-[#d6eaaf] !rounded-[4px] shadow-none" style="display:block;margin-top:4px;width:140px;padding-right:36px"><option value="">All years</option>${years.map(y => `<option ${y === hodYear ? 'selected' : ''}>${y}</option>`).join('')}</select></label></div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">${card('Applications', list.length, ok + ' approved · ' + prog + ' in progress · ' + bad + ' returned/rejected')}${card('Total cost', rm(COST), 'all applications')}${card('Staff achieved target', MET + ' of ' + rows.length, hFmt(A) + ' hrs attended in total')}${card('Budget left', budget ? rm(budget - spent) : '-', budget ? rm(spent) + ' used of ' + rm(budget) : 'No budget entered by L&D yet')}</div>
-        <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px"><thead><tr style="color:#4a5d6b"><th style="${th}">Staff</th><th style="${th}">Applications</th><th style="${th}">Total cost</th><th style="${th}">Target hrs</th><th style="${th}">Total hrs</th><th style="${th}">Gap</th><th style="${th}">Status</th><th style="${th}">Progress</th></tr></thead><tbody>${rows.map(p => `<tr><td style="${td}">${esc(p.name)}</td><td style="${td}">${p.n}</td><td style="${td}">${rm(p.cost)}</td><td style="${td}">${hFmt(p.t)}</td><td style="${td}">${hFmt(p.a)}</td><td style="${td}">${hGap(p.a, p.t)}</td><td style="${td}">${hPill(p.a, p.t)}</td><td style="${td};min-width:150px"><span style="display:flex;align-items:center;gap:8px"><span style="flex:1;display:block;background:#e3efcf;border-radius:999px;height:8px"><span style="display:block;height:8px;border-radius:999px;width:${p.pct}%;background:${col(p.pct)}"></span></span><b>${p.pct}%</b></span></td></tr>`).join('') || `<tr><td colspan="8" style="${td};text-align:center;padding:30px">No applications for this year.</td></tr>`}</tbody></table></div>${ratingLegend()}`;
+      $('#hodKpi').innerHTML = `<div class="card mb-4 !p-4 flex flex-wrap items-end gap-4"><div><span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant block">Department</span><strong class="text-base">${esc(dept)}</strong></div><label class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Training year<select id="hodYear" class="btn py-2 px-3 text-xs h-[40px] bg-white !border !border-[#d6eaaf] !rounded-[4px] shadow-none" style="display:block;margin-top:4px;width:140px;padding-right:36px"><option value="">All years</option>${years.map(y => `<option ${y === hodYear ? 'selected' : ''}>${y}</option>`).join('')}</select></label><div class="ml-auto text-right"><span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant block mb-1">Department KPI rating</span>${ratingPill(U.rating)}</div></div>
+        ${!U.fromDirectory ? `<p class="text-[11px] mb-3" style="color:#b45309">The staff list could not be loaded, so only staff with applications are counted and the rating may be too high.</p>` : ''}
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">${card('Staff complied (16 hrs)', U.ok + ' of ' + U.n, U.pct + '% of staff · ' + hFmt(A) + ' hrs attended')}${card('Professional certificates', U.certs, 'staff with a certificate obtained')}${card('Applications', list.length, ok + ' approved · ' + prog + ' in progress · ' + bad + ' returned/rejected')}${card('Budget left', budget ? rm(budget - spent) : '-', budget ? rm(spent) + ' used of ' + rm(budget) : 'No budget entered by L&D yet')}</div>
+        <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px"><thead><tr style="color:#4a5d6b"><th style="${th}">Staff</th><th style="${th}">Applications</th><th style="${th}">Target hrs</th><th style="${th}">Application hrs</th><th style="${th}">E-learning hrs</th><th style="${th}">Total hrs</th><th style="${th}">Gap</th><th style="${th}">Status</th><th style="${th}">Progress</th><th style="${th}">Certificate</th></tr></thead><tbody>${rows.map(p => `<tr><td style="${td}">${esc(p.name)}</td><td style="${td}">${p.n}</td><td style="${td}">${hFmt(p.t)}</td><td style="${td}">${hFmt(p.app)}</td><td style="${td}">${hFmt(p.e)}</td><td style="${td}"><b>${hFmt(p.a)}</b></td><td style="${td}">${hGap(p.a, p.t)}</td><td style="${td}">${hPill(p.a, p.t)}</td><td style="${td};min-width:150px"><span style="display:flex;align-items:center;gap:8px"><span style="flex:1;display:block;background:#e3efcf;border-radius:999px;height:8px"><span style="display:block;height:8px;border-radius:999px;width:${p.pct}%;background:${col(p.pct)}"></span></span><b>${p.pct}%</b></span></td><td style="${td}">${p.cert ? esc(p.cert) : '-'}</td></tr>`).join('') || `<tr><td colspan="10" style="${td};text-align:center;padding:30px">No staff found for this department.</td></tr>`}</tbody></table></div>${ratingLegend()}`;
       $('#hodYear').onchange = e => { hodYear = e.target.value; drawHodKpi(); };
     }
 
@@ -1126,7 +1198,7 @@
               </div>
             </div>
           </div>
-          <div class="flex gap-2 mb-6"><button type="button" id="tabAppsBtn">Applications</button><button type="button" id="tabKpiBtn">Department KPIs</button><button type="button" id="tabBudgetBtn">Department Budgets</button><button type="button" id="tabRouteBtn">Approval Routes</button><button type="button" id="tabFaBtn">Final Approvers</button></div>
+          <div class="flex gap-2 mb-6"><button type="button" id="tabAppsBtn">Applications</button><button type="button" id="tabKpiBtn">Department KPIs</button><button type="button" id="tabBudgetBtn">Department Budgets</button><button type="button" id="tabRouteBtn">Approval Routes</button><button type="button" id="tabFaBtn">Final Approvers</button><button type="button" id="tabElBtn">E-learning</button></div>
           <div id="tabApps">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
             <div class="card stat-card">
@@ -1161,6 +1233,7 @@
           <div id="tabBudget" style="display:none"></div>
           <div id="tabRoute" style="display:none"></div>
           <div id="tabFa" style="display:none"></div>
+          <div id="tabEl" style="display:none"></div>
         </div>`;
       const view = { page: 1 };
       const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -1229,68 +1302,44 @@
       const kpi = { year: String(new Date().getFullYear()), metric: 'n', showAll: false, open: {} };
       if (!years.includes(kpi.year)) kpi.year = years[0] || '';
       function drawKpi() {
-        const st = x => canonicalStatus(x.status);
-        const rm = v => 'RM ' + Number(v || 0).toLocaleString('en-MY', { maximumFractionDigits: 0 });
-        const col = p => p >= 80 ? '#166534' : p >= 40 ? '#b45309' : '#b91c1c';
+        const col = p => p >= 100 ? '#166534' : p >= 70 ? '#b45309' : '#b91c1c';
         const bar = (p, c) => `<span style="display:block;background:#e3efcf;border-radius:999px;height:8px;min-width:70px"><span style="display:block;height:8px;border-radius:999px;width:${Math.min(100, Math.max(0, p))}%;background:${c}"></span></span>`;
-        const sum = (arr, f) => arr.reduce((t, v) => t + f(v), 0);
-        const deps = {};
-        all.filter(x => !kpi.year || startOf(x).slice(0, 4) === kpi.year).forEach(x => {
-          const d = deptOf(x) || 'Not specified', c = costOf(x), s2 = st(x), l = x.ld || {}, cr = x.created || '';
-          const o = deps[d] || (deps[d] = { name: d, n: 0, ok: 0, bad: 0, prog: 0, cost: 0, ppl: {}, bud: null });
-          o.n++; o.cost += c;
-          if (s2 === 'Approved') o.ok++; else if (s2 === 'Rejected' || s2 === 'Returned to Applicant') o.bad++; else o.prog++;
-          const pp = x.participant || {}; const key = String(pp.name || pp.employeeNo || x.id).replace(/\s+/g,' ').trim().toLowerCase();
-          const p = o.ppl[key] || (o.ppl[key] = { name: (x.participant && x.participant.name) || key, n: 0, cost: 0, last: null });
-          p.n++; p.cost += c;
-          if (!p.last || cr > (p.last.created || '')) p.last = x;
-          p.tMax = Math.max(p.tMax || 0, Number(l.targetHours) || 0); if (s2 !== 'Rejected' && s2 !== 'Returned to Applicant') p.aMax = Math.max(p.aMax || 0, Number(l.achievedHours) || 0);
-          if (Number(l.approvedBudget) > (o.budget || 0)) o.budget = Number(l.approvedBudget); if (s2 !== 'Rejected' && s2 !== 'Returned to Applicant') o.spent = (o.spent || 0) + c;
-        });
-        const list = Object.values(deps).map(o => {
-          o.people = Object.values(o.ppl).map(p => { const l = (p.last && p.last.ld) || {}; p.t = p.tMax || 0; p.a = p.aMax || 0; p.pct = p.t ? Math.min(100, Math.round(p.a / p.t * 100)) : null; p.met = p.t > 0 && p.a >= p.t; p.ac = Math.min(p.a, p.t); return p; }).sort((p, q) => p.name.localeCompare(q.name));
-          o.t = sum(o.people, p => p.t); o.a = sum(o.people, p => p.a);
-          o.met = o.people.filter(p => p.met).length; o.ac = sum(o.people, p => p.ac); o.pct = o.t ? Math.round(o.ac / o.t * 100) : null;
-          o.spent = o.spent || 0; o.left = o.budget ? o.budget - o.spent : null; o.use = o.budget ? Math.round(o.spent / o.budget * 100) : null;
-          return o;
-        });
-        const mv = o => kpi.metric === 'cost' ? o.cost : kpi.metric === 'pct' ? (o.pct == null ? 9999 : o.pct) : o.n;
-        list.sort((p, q) => kpi.metric === 'pct' ? mv(p) - mv(q) : mv(q) - mv(p));
-        const N = sum(list, o => o.n), OK = sum(list, o => o.ok), BAD = sum(list, o => o.bad), T = sum(list, o => o.t), A = sum(list, o => o.a);
-        const COST = sum(list, o => o.cost);
+        const yearApps = all.filter(x => !kpi.year || startOf(x).slice(0, 4) === kpi.year);
+        const units = {};
+        STAFF.forEach(m => { const u = orgUnit(m); if (u && !units[deptKey(u)]) units[deptKey(u)] = u; });
+        yearApps.forEach(x => { const u = (deptOf(x) || '').trim() || 'Not specified'; if (!units[deptKey(u)]) units[deptKey(u)] = u; });
+        const list = Object.values(units).map(u => unitKpi(u, yearApps.filter(x => deptKey((deptOf(x) || '').trim() || 'Not specified') === deptKey(u)), kpi.year)).filter(o => o.n || o.apps);
+        list.sort((p, q) => p.rating - q.rating || p.pct - q.pct || p.unit.localeCompare(q.unit));
+        const NS = list.reduce((t, o) => t + o.n, 0), OKS = list.reduce((t, o) => t + o.ok, 0), CERTS = list.reduce((t, o) => t + o.certs, 0), BASE = list.filter(o => o.rating >= 3).length;
         const card = (label, value, note) => `<div class="card stat-card"><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 flex items-center justify-center min-h-[2.5rem] leading-4">${label}</span><strong class="text-2xl font-extrabold leading-none text-primary">${value}</strong><span class="text-[11px] text-on-surface-variant mt-2 block">${note}</span></div>`;
-        const max = Math.max(1, ...list.map(o => kpi.metric === 'pct' ? 100 : mv(o)));
-        const shown = kpi.showAll ? list : list.slice(0, 8);
-        const label = o => kpi.metric === 'cost' ? rm(o.cost) : kpi.metric === 'pct' ? (o.pct == null ? 'No target set' : o.pct + '%') : o.n + (o.n === 1 ? ' application' : ' applications');
-        const chart = shown.map(o => `<div style="display:grid;grid-template-columns:minmax(140px,260px) 1fr 130px;gap:14px;align-items:center;padding:6px 10px"><span title="${escHtml(o.name)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600">${escHtml(o.name)}</span><span style="background:#e3efcf;border-radius:999px;height:12px;display:block"><span class="bg-primary" style="display:block;height:12px;border-radius:999px;width:${o.pct == null && kpi.metric === 'pct' ? 0 : Math.max(2, Math.round((kpi.metric === 'pct' ? o.pct : mv(o)) / max * 100))}%"></span></span><span style="font-size:12px;text-align:right;font-weight:700">${label(o)}</span></div>`).join('');
         const th = 'padding:10px 12px;text-align:left;font-size:10px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap';
         const td = 'padding:10px 12px;font-size:12px;border-top:1px solid #d6eaaf;white-space:nowrap';
-        list.sort((p, q) => (p.pct == null) - (q.pct == null) || (p.pct || 0) - (q.pct || 0) || p.name.localeCompare(q.name));
-        const NP = sum(list, o => o.people.length), MET = sum(list, o => o.met), AC = sum(list, o => o.ac);
+        const noDir = !STAFF_LOADED ? `<p class="text-[11px] mb-3" style="color:#b45309">The staff directory could not be loaded, so only staff with applications are counted and ratings may be too high. <button type="button" class="btn btn-ghost h-[28px] px-3 text-[11px] bg-white" id="kpiRetry">Try again</button></p>` : '';
         const body = list.map(o => {
-          const open = kpi.open[o.name];
-          const people = open ? `<tr><td colspan="7" style="padding:0 12px 14px 36px;background:#f6faee"><table style="width:100%;border-collapse:collapse"><thead><tr style="color:#4a5d6b"><th style="${th}">Applicant</th><th style="${th}">Target hrs</th><th style="${th}">Total hrs</th><th style="${th}">Gap</th><th style="${th}">Status</th><th style="${th}">Progress</th></tr></thead><tbody>${o.people.map(p => `<tr><td style="${td}">${escHtml(p.name)}</td><td style="${td}">${hFmt(p.t)}</td><td style="${td}">${hFmt(p.a)}</td><td style="${td}">${hGap(p.a, p.t)}</td><td style="${td}">${hPill(p.a, p.t)}</td><td style="${td};min-width:150px">${p.pct == null ? '-' : `<span style="display:flex;align-items:center;gap:8px"><span style="flex:1">${bar(p.pct, col(p.pct))}</span><b>${p.pct}%</b></span>`}</td></tr>`).join('')}</tbody></table></td></tr>` : '';
-          return `<tr data-dep="${escHtml(o.name)}" style="cursor:pointer"><td style="${td};font-weight:700">${open ? '&#9662;' : '&#9656;'} ${escHtml(o.name)}</td><td style="${td}">${o.people.length}</td><td style="${td}"><b>${o.met}</b> of ${o.people.length}</td><td style="${td}">${hFmt(o.a)}</td><td style="${td}">${hFmt(o.t)}</td><td style="${td}">${hGap(o.a, o.t)}</td><td style="${td};min-width:200px">${o.pct == null ? '-' : `<span style="display:flex;align-items:center;gap:8px"><span style="flex:1">${bar(o.pct, col(o.pct))}</span><b>${o.pct}%</b></span>`}</td></tr>${people}`;
+          const open = kpi.open[o.unit];
+          const people = open ? `<tr><td colspan="7" style="padding:0 12px 14px 36px;background:#f6faee"><table style="width:100%;border-collapse:collapse"><thead><tr style="color:#4a5d6b"><th style="${th}">Staff</th><th style="${th}">Target hrs</th><th style="${th}">Application hrs</th><th style="${th}">E-learning hrs</th><th style="${th}">Total hrs</th><th style="${th}">Gap</th><th style="${th}">Status</th><th style="${th}">Progress</th><th style="${th}">Certificate</th></tr></thead><tbody>${o.rows.map(p => `<tr><td style="${td}">${escHtml(p.name)}</td><td style="${td}">${hFmt(p.t)}</td><td style="${td}">${hFmt(p.app)}</td><td style="${td}">${hFmt(p.e)}</td><td style="${td}"><b>${hFmt(p.a)}</b></td><td style="${td}">${hGap(p.a, p.t)}</td><td style="${td}">${hPill(p.a, p.t)}</td><td style="${td};min-width:150px"><span style="display:flex;align-items:center;gap:8px"><span style="flex:1">${bar(p.pct, p.ok ? '#166534' : p.pct >= 50 ? '#b45309' : '#b91c1c')}</span><b>${p.pct}%</b></span></td><td style="${td}">${p.cert ? escHtml(p.cert) : '-'}</td></tr>`).join('')}</tbody></table></td></tr>` : '';
+          return `<tr data-dep="${escHtml(o.unit)}" style="cursor:pointer"><td style="${td};font-weight:700">${open ? '&#9662;' : '&#9656;'} ${escHtml(o.unit)}</td><td style="${td}">${o.n}</td><td style="${td}"><b>${o.ok}</b> of ${o.n}</td><td style="${td};min-width:200px"><span style="display:flex;align-items:center;gap:8px"><span style="flex:1">${bar(o.pct, col(o.pct))}</span><b>${o.pct}%</b></span></td><td style="${td}">${o.certs}</td><td style="${td}">${ratingPill(o.rating)}</td></tr>${people}`;
         }).join('');
         $('#tabKpi').innerHTML = `
           <div class="card mb-4 !p-4"><div class="flex flex-wrap items-end gap-x-4 gap-y-3">
             <label ${'class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant"'}>Training year<select id="kpiYear" ${'class="btn py-2 px-3 text-xs h-[40px] bg-white !border !border-[#d6eaaf] !rounded-[4px] shadow-none"'} style="display:block;margin-top:4px;width:140px;padding-right:36px"><option value="">All years</option>${years.map(y => `<option ${y === kpi.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
             <div class="flex gap-2 ml-auto"><button type="button" class="btn btn-ghost h-[40px] px-5 text-xs bg-white" id="kpiExport">Export KPI CSV</button></div>
-          </div></div>
+          </div></div>${noDir}
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
-            ${card('Staff achieved target', MET + ' of ' + NP, NP ? Math.round(MET / NP * 100) + '% of staff reached their target' : '-')}${card('Man-hours completion', T ? Math.round(AC / T * 100) + '%' : '-', 'hours counted up to each target')}${card('Total hours attended', hFmt(A), 'including hours above target')}
+            ${card('Staff complied (16 hrs)', OKS + ' of ' + NS, NS ? Math.round(OKS / NS * 100) + '% of all active staff' : '-')}${card('Departments at Base or above', BASE + ' of ' + list.length, 'rating 3, 4 or 5')}${card('Professional certificates', CERTS, 'staff with a certificate obtained')}
           </div>
-          <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:720px"><thead><tr style="color:#4a5d6b"><th style="${th}">Department</th><th style="${th}">Staff</th><th style="${th}">Staff achieved target</th><th style="${th}">Total hrs</th><th style="${th}">Target hrs</th><th style="${th}">Gap</th><th style="${th}">Completion (lowest first)</th></tr></thead><tbody>${body || `<tr><td colspan="7" style="${td};text-align:center;padding:30px">No applications for this year.</td></tr>`}</tbody></table></div>
+          <div class="card !p-0" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:720px"><thead><tr style="color:#4a5d6b"><th style="${th}">Department</th><th style="${th}">Active staff</th><th style="${th}">Complied (16 hrs)</th><th style="${th}">% complied</th><th style="${th}">Certificates</th><th style="${th}">KPI rating</th></tr></thead><tbody>${body || `<tr><td colspan="6" style="${td};text-align:center;padding:30px">No data for this year.</td></tr>`}</tbody></table></div>
           ${ratingLegend()}
-          <p class="text-[11px] text-on-surface-variant mt-3">Click a department to see each person. Each person has one man-hours target. Total hours is the person's running total (the latest figure entered by L&amp;D). Hours above the target keep adding on: Gap shows + when a person is above their target and a minus when still short. Completion is capped at 100%. Rejected and returned applications are not counted.</p>`;
+          <p class="text-[11px] text-on-surface-variant mt-3">Click a department to see each person. Staff are everyone active in the staff directory; people with no training count as not complied. Total hours is the person's running total (the latest figure entered by L&amp;D). Rejected and returned applications are not counted.</p>`;
         $('#kpiYear').onchange = e => { kpi.year = e.target.value; drawKpi(); };
+        if ($('#kpiRetry')) $('#kpiRetry').onclick = async () => { await Promise.all([ensureStaff(true), ensureElearn(true)]); drawKpi(); };
         document.querySelectorAll('[data-dep]').forEach(r => r.onclick = () => { kpi.open[r.dataset.dep] = !kpi.open[r.dataset.dep]; drawKpi(); });
         $('#kpiExport').onclick = () => {
-          const rows = [['Department', 'Staff', 'Target hours', 'Total hours', 'Gap hours', 'Status', 'Progress %']];
-          list.forEach(o => { rows.push([o.name, o.people.length + ' staff (' + o.met + ' achieved)', o.t, o.a, Math.round((o.a - o.t) * 10) / 10, '', o.pct == null ? '' : o.pct]); o.people.forEach(p => rows.push([o.name, p.name, p.t, p.a, Math.round((p.a - p.t) * 10) / 10, hStatus(p.a, p.t)[0], p.pct == null ? '' : p.pct])); });
+          const rows = [['Department', 'Staff', 'Target hours', 'Total hours (incl. e-learning)', 'E-learning hours', 'Gap hours', 'Complied', 'Certificate', 'Progress %', 'Active staff', 'Staff complied', '% complied', 'Certificates', 'KPI rating']];
+          list.forEach(o => { rows.push([o.unit, '', '', '', '', '', '', '', '', o.n, o.ok, o.pct, o.certs, o.rating]); o.rows.forEach(p => rows.push([o.unit, p.name, p.t, p.a, p.e, Math.round((p.a - p.t) * 10) / 10, p.ok ? 'Yes' : 'No', p.cert, p.pct, '', '', '', '', ''])); });
           const csv = rows.map(r => r.map(c => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
           const link = document.createElement('a');
-          link.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+          link.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
           link.download = 'department-kpi-' + (kpi.year || 'all') + '.csv';
           document.body.appendChild(link); link.click(); link.remove();
         };
@@ -1453,6 +1502,45 @@
           catch (err) { toast(err.message || 'Could not delete the approver'); b.disabled = false; }
         });
       }
+      let elFile = null, elBusy = false, elMsg = '';
+      function drawEl() {
+        const stat = pf => { const r = ELEARN.filter(x => x.platform === pf); return { n: r.length, h: Math.round(r.reduce((t, x) => t + x.hours, 0) * 10) / 10, p: new Set(r.map(x => x.email)).size }; };
+        const sp = stat('PHBLearn'), sk = stat('KnowBe4');
+        const lab = 'class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant block"';
+        let prev = '';
+        if (elFile) {
+          const f = elFile, em = new Set(STAFF.map(m => m.email)), miss = [...new Set(f.recs.map(r => r.email).filter(e => STAFF_LOADED && !em.has(e)))];
+          const hrs = Math.round(f.recs.reduce((t, r) => t + r.hours, 0) * 10) / 10, ppl = new Set(f.recs.map(r => r.email)).size;
+          prev = `<div class="card mb-4 !p-5" style="border:1px solid #92d050"><div class="text-sm font-bold mb-3" style="color:#173049">Ready to import &middot; ${f.platform}</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;font-size:12px"><div><span ${lab}>Rows in file</span><b class="text-lg">${f.total}</b></div><div><span ${lab}>Completed (will be imported)</span><b class="text-lg">${f.recs.length}</b></div><div><span ${lab}>Staff</span><b class="text-lg">${ppl}</b></div><div><span ${lab}>Hours</span><b class="text-lg">${hFmt(hrs)}</b></div></div>
+            ${STAFF_LOADED ? (miss.length ? `<p class="text-xs mt-3" style="color:#b45309"><b>${miss.length}</b> email${miss.length === 1 ? ' is' : 's are'} not in the staff directory, so ${miss.length === 1 ? 'it' : 'they'} will not count in any department KPI: ${escHtml(miss.slice(0, 8).join(', '))}${miss.length > 8 ? ' ...' : ''}</p>` : '<p class="text-xs mt-3" style="color:#166534">All emails match the staff directory.</p>') : '<p class="text-xs mt-3" style="color:#b45309">The staff directory could not be loaded, so matching was not checked.</p>'}
+            <div class="flex items-center gap-3 mt-4"><button type="button" class="btn btn-primary h-[38px] px-5 text-xs" id="elGo" ${elBusy ? 'disabled' : ''}>Import ${f.recs.length} completed record${f.recs.length === 1 ? '' : 's'}</button><button type="button" class="btn btn-ghost h-[38px] px-4 text-xs bg-white" id="elCancel" ${elBusy ? 'disabled' : ''}>Cancel</button><span id="elProg" class="text-xs text-on-surface-variant">${escHtml(elMsg)}</span></div></div>`;
+        }
+        const box = (name, s) => `<div class="card stat-card"><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">${name} &middot; stored</span><strong class="text-2xl font-extrabold text-primary">${hFmt(s.h)} hrs</strong><span class="text-[11px] text-on-surface-variant mt-2 block">${s.n} completed course${s.n === 1 ? '' : 's'} &middot; ${s.p} staff</span></div>`;
+        $('#tabEl').innerHTML = `
+          <div class="card mb-4 !p-5"><div class="text-[10px] font-bold uppercase tracking-widest text-primary mb-2">Monthly e-learning import</div>
+            <p class="text-xs text-on-surface-variant" style="line-height:1.6;max-width:780px">Export the report from PHBLearn or KnowBe4 and upload the CSV here once a month. Only <b>Completed</b> courses are imported, and their hours are added to each person's training hours (PHBLearn: Learning Hours; KnowBe4: Total Time Spent). The platform is detected from the file. Importing the same file twice is safe: a course already imported is updated, not counted again.</p>
+            <div class="flex flex-wrap items-center gap-3 mt-4"><input type="file" id="elPick" accept=".csv,text/csv" class="text-xs"></div><p id="elErr" class="text-xs mt-2" style="color:#b91c1c"></p></div>
+          ${prev}
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">${box('PHBLearn', sp)}${box('KnowBe4', sk)}</div>`;
+        $('#elPick').onchange = e => {
+          const file = e.target.files && e.target.files[0]; elFile = null; elMsg = ''; if (!file) return drawEl();
+          const rd = new FileReader();
+          rd.onload = () => { try { elFile = parseElearn(rd.result); const um = {}; STAFF.forEach(m => { um[m.email] = orgUnit(m); }); elFile.recs.forEach(r => { r.unit = um[r.email] || ''; }); drawEl(); } catch (err) { drawEl(); $('#elErr').textContent = err.message || 'Could not read the file.'; } };
+          rd.readAsText(file);
+        };
+        if ($('#elCancel')) $('#elCancel').onclick = () => { elFile = null; elMsg = ''; drawEl(); };
+        if ($('#elGo')) $('#elGo').onclick = async () => {
+          const recs = elFile.recs.slice(), N = 25; elBusy = true; $('#elGo').disabled = true; $('#elCancel').disabled = true;
+          try {
+            for (let i = 0; i < recs.length; i += N) {
+              $('#elProg').textContent = 'Importing ' + Math.min(i + N, recs.length) + ' of ' + recs.length + '...';
+              await callFlow(ENV.flows.read, { action: 'elearnImport', rows: recs.slice(i, i + N) });
+            }
+            toast('Imported ' + recs.length + ' completed record' + (recs.length === 1 ? '' : 's')); elFile = null; elMsg = ''; elBusy = false; await ensureElearn(true); drawEl();
+          } catch (err) { elBusy = false; elMsg = 'Stopped: ' + (err.message || 'import failed') + '. Select Import again to continue; records already saved are not counted twice.'; drawEl(); }
+        };
+      }
       function showTab(t) {
         sessionStorage.setItem('adminTab', t);
         $('#tabApps').style.display = t === 'apps' ? '' : 'none';
@@ -1460,14 +1548,16 @@
         $('#tabBudget').style.display = t === 'budget' ? '' : 'none';
         $('#tabRoute').style.display = t === 'route' ? '' : 'none';
         $('#tabFa').style.display = t === 'fa' ? '' : 'none';
-        [['apps', '#tabAppsBtn'], ['kpi', '#tabKpiBtn'], ['budget', '#tabBudgetBtn'], ['route', '#tabRouteBtn'], ['fa', '#tabFaBtn']].forEach(([k, id]) => { $(id).className = 'btn h-[40px] px-5 text-xs ' + (t === k ? 'btn-primary' : 'btn-ghost bg-white'); });
-        if (t === 'kpi') drawKpi();
+        $('#tabEl').style.display = t === 'el' ? '' : 'none';
+        [['apps', '#tabAppsBtn'], ['kpi', '#tabKpiBtn'], ['budget', '#tabBudgetBtn'], ['route', '#tabRouteBtn'], ['fa', '#tabFaBtn'], ['el', '#tabElBtn']].forEach(([k, id]) => { $(id).className = 'btn h-[40px] px-5 text-xs ' + (t === k ? 'btn-primary' : 'btn-ghost bg-white'); });
+        if (t === 'kpi') { if (STAFF_LOADED && ELEARN_LOADED) drawKpi(); else { $('#tabKpi').innerHTML = '<div class="card text-center py-10 text-sm text-on-surface-variant">Loading department KPIs...</div>'; Promise.all([ensureStaff(), ensureElearn()]).then(() => { if (sessionStorage.getItem('adminTab') === 'kpi') drawKpi(); }); } }
         const lazy = (box, loaded, ensure, draw, name) => {
           if (loaded()) return draw();
           $(box).innerHTML = `<div class="card text-center py-10 text-sm text-on-surface-variant">Loading ${name}...</div>`;
           ensure().then(() => { if (sessionStorage.getItem('adminTab') === t && document.querySelector(box)) { if (loaded()) draw(); else $(box).innerHTML = `<div class="card text-center py-10 text-sm text-on-surface-variant">Could not load ${name}. <button type="button" class="btn btn-ghost h-[34px] px-4 text-xs bg-white" id="retryTab">Try again</button></div>`, $('#retryTab').onclick = () => showTab(t); } });
         };
         if (t === 'budget') lazy('#tabBudget', () => BUDGETS_LOADED, () => ensureBudgets(true), drawBudgets, 'department budgets');
+        if (t === 'el') lazy('#tabEl', () => ELEARN_LOADED && STAFF_LOADED, () => Promise.all([ensureElearn(true), ensureStaff()]), drawEl, 'e-learning records');
         if (t === 'fa') lazy('#tabFa', () => FA_LOADED, () => ensureFa(true), drawFa, 'final approvers');
         if (t === 'route') lazy('#tabRoute', () => ROUTES_LOADED, () => ensureRoutes(true), drawRoutes, 'approval routes');
       }
@@ -1476,9 +1566,10 @@
       $('#tabBudgetBtn').onclick = () => showTab('budget');
       $('#tabRouteBtn').onclick = () => showTab('route');
       $('#tabFaBtn').onclick = () => showTab('fa');
+      $('#tabElBtn').onclick = () => showTab('el');
       $('#refreshAdminBtn').onclick = () => route('admin');
       draw();
-      showTab(['kpi', 'budget', 'route', 'fa'].includes(sessionStorage.getItem('adminTab')) ? sessionStorage.getItem('adminTab') : 'apps');
+      showTab(['kpi', 'budget', 'route', 'fa', 'el'].includes(sessionStorage.getItem('adminTab')) ? sessionStorage.getItem('adminTab') : 'apps');
     }
 
     function bindApplicantEditButtons() {
@@ -1838,6 +1929,7 @@
               ${readOnlyItem('Minimum Target of Man-hours', hRound(l.targetHours))}
               ${readOnlyItem('Man-hours Achieved as at to Date', hRound(l.achievedHours))}
               ${readOnlyItem('Balance of Man-hours to Achieve', hRound(mandaysBalance))}
+              ${l.certName ? readOnlyItem('Professional certificate', l.certName + ' (' + (l.certStatus || 'In progress') + ')') : ''}
             </div>
           </section>
         </div>`;
@@ -1875,6 +1967,11 @@
               <div class="mandays-field"><label for="achievedHours">Man-hours Achieved<br>as at to Date</label><input id="achievedHours" type="number" value="${hRound(l.achievedHours)}" min="0" step="0.1" class="text-sm"></div>
               <div class="mandays-field"><label for="balanceHoursDisplay">Balance of Man-hours<br>to Achieve</label><output id="balanceHoursDisplay" class="mandays-balance-output" for="targetHours achievedHours">${Math.round(Number(mandaysBalance))}</output><input id="balanceHours" type="hidden" value="${Math.round(Number(mandaysBalance))}"></div>
             </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4 pt-4 border-t border-line max-w-[620px]">
+              <div class="field"><label for="certName">Professional certificate (leave empty if none)</label><input id="certName" type="text" value="${escHtml(l.certName || '')}" placeholder="e.g. PMP, CFA, CompTIA Security+" class="text-sm"></div>
+              ${selectWith('Certificate status', 'certStatus', ['In progress', 'Obtained'], l.certStatus || 'In progress')}
+            </div>
+            <p class="text-[11px] text-on-surface-variant mt-2">Counts towards the department KPI (rating 4 and 5) only when the status is Obtained.</p>
           </section>
         </form>`;
     }
@@ -2056,7 +2153,8 @@
           ld: {
             budgetType: val('budgetType'), approvedBudget: currencyVal('approvedBudget'), expensesToDate: currencyVal('expensesToDate'),
             evaluation: val('evaluation'), hrdc: val('hrdc'),
-            targetHours: hRound(val('targetHours')), achievedHours: hRound(val('achievedHours'))
+            targetHours: hRound(val('targetHours')), achievedHours: hRound(val('achievedHours')),
+            certName: String(val('certName') || '').trim(), certStatus: String(val('certName') || '').trim() ? val('certStatus') : ''
           }
         };   // totals and balances are recalculated by the flow
       }
