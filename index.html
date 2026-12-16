@@ -690,7 +690,7 @@
       if (ELEARN_LOADED && !force) return;
       try {
         const d = await callFlowRetry(ENV.flows.read, { action: 'elearnList' }); const arr = Array.isArray(d) ? d : (d.records || d.value || d.items || []);
-        ELEARN = arr.map(r => ({ email: String(r.email || r.Email || '').trim().toLowerCase(), platform: String(r.platform || r.Platform || '').trim(), hours: Number(r.hours != null ? r.hours : r.Hours) || 0, year: String(r.year || r.Year || '').trim() })).filter(r => r.email); ELEARN_LOADED = true;
+        ELEARN = arr.map(r => ({ key: String(r.key || r.Title || '').trim().toLowerCase(), email: String(r.email || r.Email || '').trim().toLowerCase(), platform: String(r.platform || r.Platform || '').trim(), hours: Number(r.hours != null ? r.hours : r.Hours) || 0, year: String(r.year || r.Year || '').trim() })).filter(r => r.email); ELEARN_LOADED = true;
       } catch (err) { console.warn('E-learning records not available', err); }
     }
     const elearnHours = (email, year) => { const e = String(email || '').trim().toLowerCase(); return e ? Math.round(ELEARN.filter(r => r.email === e && (!year || r.year === String(year))).reduce((t, r) => t + r.hours, 0) * 100) / 100 : 0; };
@@ -1510,11 +1510,11 @@
         let prev = '';
         if (elFile) {
           const f = elFile, em = new Set(STAFF.map(m => m.email)), miss = [...new Set(f.recs.map(r => r.email).filter(e => STAFF_LOADED && !em.has(e)))];
-          const hrs = Math.round(f.recs.reduce((t, r) => t + r.hours, 0) * 10) / 10, ppl = new Set(f.recs.map(r => r.email)).size;
+          const hrs = Math.round(f.recs.reduce((t, r) => t + r.hours, 0) * 10) / 10, ppl = new Set(f.recs.map(r => r.email)).size, have = new Set(ELEARN.map(r => r.key).filter(Boolean)), fresh = f.recs.filter(r => !have.has(r.key));
           prev = `<div class="card mb-4 !p-5" style="border:1px solid #92d050"><div class="text-sm font-bold mb-3" style="color:#173049">Ready to import &middot; ${f.platform}</div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;font-size:12px"><div><span ${lab}>Rows in file</span><b class="text-lg">${f.total}</b></div><div><span ${lab}>Completed (will be imported)</span><b class="text-lg">${f.recs.length}</b></div><div><span ${lab}>Staff</span><b class="text-lg">${ppl}</b></div><div><span ${lab}>Hours</span><b class="text-lg">${hFmt(hrs)}</b></div></div>
             ${STAFF_LOADED ? (miss.length ? `<p class="text-xs mt-3" style="color:#b45309"><b>${miss.length}</b> email${miss.length === 1 ? ' is' : 's are'} not in the staff directory, so ${miss.length === 1 ? 'it' : 'they'} will not count in any department KPI: ${escHtml(miss.slice(0, 8).join(', '))}${miss.length > 8 ? ' ...' : ''}</p>` : '<p class="text-xs mt-3" style="color:#166534">All emails match the staff directory.</p>') : '<p class="text-xs mt-3" style="color:#b45309">The staff directory could not be loaded, so matching was not checked.</p>'}
-            <div class="flex items-center gap-3 mt-4"><button type="button" class="btn btn-primary h-[38px] px-5 text-xs" id="elGo" ${elBusy ? 'disabled' : ''}>Import ${f.recs.length} completed record${f.recs.length === 1 ? '' : 's'}</button><button type="button" class="btn btn-ghost h-[38px] px-4 text-xs bg-white" id="elCancel" ${elBusy ? 'disabled' : ''}>Cancel</button><span id="elProg" class="text-xs text-on-surface-variant">${escHtml(elMsg)}</span></div></div>`;
+            <div class="flex items-center gap-3 mt-4"><button type="button" class="btn btn-primary h-[38px] px-5 text-xs" id="elGo" ${elBusy || !fresh.length ? 'disabled' : ''}>${fresh.length ? 'Import ' + fresh.length + ' new record' + (fresh.length === 1 ? '' : 's') : 'Nothing new to import'}</button><button type="button" class="btn btn-ghost h-[38px] px-4 text-xs bg-white" id="elCancel" ${elBusy ? 'disabled' : ''}>Cancel</button><span id="elProg" class="text-xs text-on-surface-variant">${escHtml(elMsg)}</span></div><p class="text-[11px] text-on-surface-variant mt-2">${f.recs.length - fresh.length} of ${f.recs.length} completed records are already saved and will be skipped.</p></div>`;
         }
         const box = (name, s) => `<div class="card stat-card"><span class="text-[9px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-1 block">${name} &middot; stored</span><strong class="text-2xl font-extrabold text-primary">${hFmt(s.h)} hrs</strong><span class="text-[11px] text-on-surface-variant mt-2 block">${s.n} completed course${s.n === 1 ? '' : 's'} &middot; ${s.p} staff</span></div>`;
         $('#tabEl').innerHTML = `
@@ -1531,7 +1531,7 @@
         };
         if ($('#elCancel')) $('#elCancel').onclick = () => { elFile = null; elMsg = ''; drawEl(); };
         if ($('#elGo')) $('#elGo').onclick = async () => {
-          const recs = elFile.recs.slice(), N = 25; elBusy = true; $('#elGo').disabled = true; $('#elCancel').disabled = true;
+          const have = new Set(ELEARN.map(r => r.key).filter(Boolean)), recs = elFile.recs.filter(r => !have.has(r.key)), N = 10; elBusy = true; $('#elGo').disabled = true; $('#elCancel').disabled = true;
           try {
             for (let i = 0; i < recs.length; i += N) {
               $('#elProg').textContent = 'Importing ' + Math.min(i + N, recs.length) + ' of ' + recs.length + '...';
