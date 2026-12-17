@@ -2116,6 +2116,10 @@
 
       if (!isLdEditor) return;
       setupCurrencyInputs($('#app'));
+      /* Locks: man-hours + certificate are L&D Staff only; allocated budget comes from the Department Budgets tab */
+      const lockEl = (id, why) => { const el = document.getElementById(id); if (!el) return; if (el.tagName === 'SELECT') el.disabled = true; else el.readOnly = true; el.style.background = '#f3f6ee'; el.style.cursor = 'not-allowed'; if (why) el.title = why; };
+      if (session.role === 'ldHead') ['targetHours', 'achievedHours', 'certName', 'certStatus'].forEach(id => lockEl(id, 'Only L&D Staff can edit training hours'));
+      { const yrX = String((x.program && x.program.start) || '').slice(0, 4); if (budgetFor(orgUnit(x.participant), yrX) > 0) lockEl('approvedBudget', 'Set in the Department Budgets tab'); }
       const financialIds = ['approvedBudget', 'expensesToDate', 'totalCost'];
       function updateResidualBalance() {
         if (!isLdEditor) return;
