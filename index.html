@@ -718,7 +718,11 @@
         const g = n => String(r[ix(n)] == null ? '' : r[ix(n)]).trim();
         const status = kb ? g('training status') : g('status'); if (!/^completed$/i.test(status)) return; completed++;
         const email = (kb ? g('email') : g('user id')).toLowerCase(), course = kb ? g('content name') : g('content title'), campaign = kb ? g('campaign name') : '';
-        const done = (kb ? g('completed on (utc)') : g('completed date')).slice(0, 10);
+        const rawDone = (kb ? g('completed on (utc)') : g('completed date')); let done = rawDone.slice(0, 10);
+        const dm = rawDone.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/); /* Excel-saved d/m/yyyy */
+        if (dm) done = dm[3] + '-' + dm[2].padStart(2, '0') + '-' + dm[1].padStart(2, '0');
+        else if (!/^\d{4}-\d{2}-\d{2}/.test(done)) { const d0 = new Date(rawDone); done = isNaN(d0) ? '' : d0.toISOString().slice(0, 10); }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(done)) return;
         let hours = 0;
         if (kb) { const m = g('total time spent').match(/^(\d+):(\d{2}):(\d{2})$/); hours = m ? Number(m[1]) + Number(m[2]) / 60 + Number(m[3]) / 3600 : 0; } else hours = parseFloat(g('learning hours (hours)')) || 0;
         if (!email || !course) return;
