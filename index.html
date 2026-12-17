@@ -563,9 +563,10 @@
         else if (r === 'detail') {
           showLoading();
           const needApprovers = session.role === 'ldHead' && !FINAL_APPROVERS.length;
-          const [, , approverData] = await Promise.all([
+          const [, , , approverData] = await Promise.all([
             loadApplication(currentId()),
             session.role !== 'applicant' ? ensureBudgets() : null,
+            session.role !== 'applicant' ? ensureElearn().catch(() => {}) : null,
             needApprovers ? callFlowRetry(ENV.flows.read, { action: 'approvers' }) : null
           ]);
           if (approverData) { const arr = Array.isArray(approverData) ? approverData : (approverData.approvers || approverData.value || approverData.items || []); FINAL_APPROVERS = arr.map(x => ({ key: String(x.key || x.ApproverKey || ''), label: String(x.label || x.Title || x.key || '') })).filter(x => x.key); }
@@ -1852,7 +1853,7 @@
               <!-- Section C is editable only by L&D Staff during L&D review -->
               ${ldCostEstimateSection(p, ((session.role === 'ldStaff' && canonicalStatus(x.status) === 'Pending L&D Review') || (session.role === 'ldHead' && canonicalStatus(x.status) === 'Pending Head of L&D Concurrence')))}
 
-              ${admin ? adminSections(l, p, ((session.role === 'ldStaff' && canonicalStatus(x.status) === 'Pending L&D Review') || (session.role === 'ldHead' && canonicalStatus(x.status) === 'Pending Head of L&D Concurrence'))) : ''}
+              ${admin ? adminSections(x, l, p, ((session.role === 'ldStaff' && canonicalStatus(x.status) === 'Pending L&D Review') || (session.role === 'ldHead' && canonicalStatus(x.status) === 'Pending Head of L&D Concurrence'))) : ''}
               ${admin ? workflowActions(x) : ''}
             </div>
 
@@ -1898,7 +1899,8 @@
       return `<div><label class="text-[9px] uppercase font-bold text-on-surface-variant block mb-1">${label}</label><span class="font-bold text-base block">${value}</span></div>`;
     }
 
-    function adminSections(l, p, editable) {
+    function adminSections(x, l, p, editable) {
+      const elHrs = elearnHours(x && x.participant && x.participant.email, String((p && p.start) || '').slice(0, 4));
       const displayValue = value => value === undefined || value === null || value === '' ? '—' : value;
       const readOnlyItem = (label, value, extra = '') => `
         <div class="${extra}">
@@ -1906,7 +1908,7 @@
           <span class="font-bold text-base block">${displayValue(value)}</span>
         </div>`;
       const residual = l.balance ?? ((Number(l.approvedBudget) || 0) - (Number(l.expensesToDate) || 0) - (Number(l.totalCost) || total(p)));
-      const mandaysBalance = l.balanceHours ?? ((Number(l.targetHours) || 0) - (Number(l.achievedHours) || 0));
+      const mandaysBalance = (Number(l.targetHours) || 0) - (Number(l.achievedHours) || 0) - elHrs;
 
       if (!editable) return `
         <div class="space-y-8">
@@ -1937,7 +1939,8 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-y-6 gap-x-8 max-w-[620px]">
               ${readOnlyItem('Minimum Target of Man-hours', hRound(l.targetHours))}
               ${readOnlyItem('Man-hours Achieved as at to Date', hRound(l.achievedHours))}
-              ${readOnlyItem('Balance of Man-hours to Achieve', hRound(mandaysBalance))}
+              ${readOnlyItem('Completed e-learning hours (PHBLearn / KnowBe4)', hRound(elHrs))}
+              ${readOnlyItem('Balance of Man-hours to Achieve', hRound(Math.max(0, mandaysBalance)))}
               ${l.certName ? readOnlyItem('Professional certificate', l.certName + ' (' + (l.certStatus || 'In progress') + ')') : ''}
             </div>
           </section>
@@ -1974,8 +1977,9 @@
             ${l._auto ? `<p class="text-[11px] text-on-surface-variant mb-3">Target and hours to date are filled in from this person's earlier applications${l._src ? ' (hours to date taken from ' + l._src + ')' : ''}. To add the hours from this training, increase &quot;Man-hours Achieved as at to Date&quot; (one decimal is allowed: 30 minutes = 0.5); the balance updates automatically.</p>` : ''}<div class="mandays-sheet">
               <div class="mandays-field"><label for="targetHours">Minimum Target of<br>Man-hours</label><input id="targetHours" type="number" value="${hRound(l.targetHours)}" min="0" step="0.1" class="text-sm"></div>
               <div class="mandays-field"><label for="achievedHours">Man-hours Achieved<br>as at to Date</label><input id="achievedHours" type="number" value="${hRound(l.achievedHours)}" min="0" step="0.1" class="text-sm"></div>
-              <div class="mandays-field"><label for="balanceHoursDisplay">Balance of Man-hours<br>to Achieve</label><output id="balanceHoursDisplay" class="mandays-balance-output" for="targetHours achievedHours">${Math.round(Number(mandaysBalance))}</output><input id="balanceHours" type="hidden" value="${Math.round(Number(mandaysBalance))}"></div>
+              <div class="mandays-field"><label for="balanceHoursDisplay">Balance of Man-hours<br>to Achieve</label><output id="balanceHoursDisplay" class="mandays-balance-output" for="targetHours achievedHours">${Math.max(0, Math.round(Number(mandaysBalance)))}</output><input id="balanceHours" type="hidden" value="${Math.max(0, Math.round(Number(mandaysBalance)))}"><input id="elHrsVal" type="hidden" value="${elHrs}"></div>
             </div>
+            <p class="text-[11px] text-on-surface-variant mt-3">Completed e-learning (PHBLearn / KnowBe4): <b>${hRound(elHrs)} hrs</b> &mdash; counted automatically in the balance. Do not add these hours to &quot;Man-hours Achieved&quot;.</p>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4 pt-4 border-t border-line max-w-[620px]">
               <div class="field"><label for="certName">Professional certificate (leave empty if none)</label><input id="certName" type="text" value="${escHtml(l.certName || '')}" placeholder="e.g. PMP, CFA, CompTIA Security+" class="text-sm"></div>
               ${selectWith('Certificate status', 'certStatus', ['In progress', 'Obtained'], l.certStatus || 'In progress')}
@@ -2148,7 +2152,7 @@
         if (!isLdEditor) return;
         const target = Number(val('targetHours')) || 0;
         const achieved = Number(val('achievedHours')) || 0;
-        const balance = hRound(target - achieved);
+        const balance = Math.max(0, hRound(target - achieved - (Number(val('elHrsVal')) || 0)));
         const display = $('#balanceHoursDisplay');
         if (display) display.textContent = String(balance);
         const hiddenBalance = document.getElementById('balanceHours');
