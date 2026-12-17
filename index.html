@@ -759,6 +759,7 @@
     const DEFAULT_TARGET_HOURS = 16;   // used when L&D has not entered a target yet
     let HOD_APPS = null, hodYear = String(new Date().getFullYear());
     const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const escHtml = esc;
     function countsHours(x) { const st = canonicalStatus(x.status); return st !== 'Rejected' && st !== 'Returned to Applicant'; }
     function hoursCard(mine) {
       const year = String(new Date().getFullYear());
@@ -1845,9 +1846,9 @@
               </section>
 
               <!-- Section C is editable only by L&D Staff during L&D review -->
-              ${ldCostEstimateSection(p, session.role === 'ldStaff' && canonicalStatus(x.status) === 'Pending L&D Review')}
+              ${ldCostEstimateSection(p, ((session.role === 'ldStaff' && canonicalStatus(x.status) === 'Pending L&D Review') || (session.role === 'ldHead' && canonicalStatus(x.status) === 'Pending Head of L&D Concurrence')))}
 
-              ${admin ? adminSections(l, p, session.role === 'ldStaff' && canonicalStatus(x.status) === 'Pending L&D Review') : ''}
+              ${admin ? adminSections(l, p, ((session.role === 'ldStaff' && canonicalStatus(x.status) === 'Pending L&D Review') || (session.role === 'ldHead' && canonicalStatus(x.status) === 'Pending Head of L&D Concurrence'))) : ''}
               ${admin ? workflowActions(x) : ''}
             </div>
 
@@ -2048,7 +2049,7 @@
         </div>` : '';
       return `<section class="card !bg-white border-l-4 border-primary">
         <h2 class="text-lg font-bold mb-2">${cfg.title}</h2>
-        <p class="text-xs text-on-surface-variant mb-5">${session.role === 'ldHead' ? 'You can approve this application yourself, or select a final approver to approve it in Teams.' : 'Complete the required review before continuing the approval process.'}</p>
+        <p class="text-xs text-on-surface-variant mb-5">${session.role === 'ldHead' ? 'You can edit the cost, budget and expenses sections above, then approve this application yourself or select a final approver to approve it in Teams. Your changes are saved when you approve, concur or return.' : 'Complete the required review before continuing the approval process.'}</p>
         ${approverSelector}
         <div class="flex flex-wrap gap-3">
           ${session.role === 'ldStaff' ? '<button type="button" class="btn btn-ghost" id="saveLdBtn">Save</button>' : ''}
@@ -2061,7 +2062,7 @@
 
     function bindWorkflowActions(x, a) {
       const currentStatus = canonicalStatus(x.status);
-      const isLdEditor = session.role === 'ldStaff' && currentStatus === 'Pending L&D Review';
+      const isLdEditor = (session.role === 'ldStaff' && currentStatus === 'Pending L&D Review') || (session.role === 'ldHead' && currentStatus === 'Pending Head of L&D Concurrence');
       const isLdHeadAction = session.role === 'ldHead' && currentStatus === 'Pending Head of L&D Concurrence';
       const actionButtons = () => document.querySelectorAll('#saveLdBtn, #ldVerifyBtn, #ldConcurBtn, #ldApproveBtn, #workflowReturnBtn');
 
@@ -2096,12 +2097,12 @@
         if (concur) concur.onclick = () => {
           const approver = pickApprover();
           if (!approver) return;
-          runAction({ action: 'headConcur', finalApproverKey: approver.key }, `Concurrence given by Head of L&D; forwarded to ${approver.label} through Teams Approvals`);
+          runAction(Object.assign({ action: 'headConcur', finalApproverKey: approver.key }, collectLd()), `Concurrence given by Head of L&D; forwarded to ${approver.label} through Teams Approvals`);
         };
         const approveNow = $('#ldApproveBtn');
         if (approveNow) approveNow.onclick = () => {
           if (!window.confirm('Approve this application now? It will be marked Approved without a further final approver.')) return;
-          runAction({ action: 'headApprove' }, 'Approved by Head of L&D');
+          runAction(Object.assign({ action: 'headApprove' }, collectLd()), 'Approved by Head of L&D');
         };
         const finalApprover = $('#finalApprover');
         if (finalApprover) finalApprover.onchange = () => { const error = $('#finalApproverError'); if (error) error.textContent = ''; };
@@ -2109,9 +2110,8 @@
         if (ret) ret.onclick = () => {
           const remark = askRemark('Please enter the reason for returning this application to L&D Staff:');
           if (!remark) return;
-          runAction({ action: 'headReturn', remark }, 'Returned by Head of L&D to L&D Staff for revision');
+          runAction(Object.assign({ action: 'headReturn', remark }, collectLd()), 'Returned by Head of L&D to L&D Staff for revision');
         };
-        return;
       }
 
       if (!isLdEditor) return;
@@ -2162,6 +2162,7 @@
           }
         };   // totals and balances are recalculated by the flow
       }
+      if (session.role !== 'ldStaff') return;
       const save = $('#saveLdBtn');
       if (save) save.onclick = () => runAction(Object.assign({ action: 'ldSave' }, collectLd()), 'Cost Estimates and Sections D & E saved');
       const verify = $('#ldVerifyBtn');
