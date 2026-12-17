@@ -403,8 +403,7 @@
     }
 
     async function callFlow(url, payload) {
-      const token = await getFlowToken();
-      const graphToken = await getGraphToken();
+      const [token, graphToken] = await Promise.all([getFlowToken(), getGraphToken()]);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 90000);
       try {
@@ -539,8 +538,13 @@
 
     function route(name, param) {
       selectedId = param || selectedId;
-      location.hash = name;
-      render();
+      if (location.hash.slice(1) === name) render(); else location.hash = name;   // a changed hash triggers render() itself
+    }
+
+    function hardRefresh(name) {
+      PREFETCH = null; HOD_APPS = null; BUDGETS_LOADED = false; ELEARN_LOADED = false; STAFF_LOADED = false;   // forget cached data so everything is read again
+      try { toast('Refreshing...'); } catch (e) {}
+      route(name);
     }
 
     async function render() {
@@ -552,7 +556,7 @@
         if (r === 'welcome') welcome();
         else if (r === 'login') await login();
         else if (!session) route('welcome');
-        else if (r === 'applicant') { showLoading(); await Promise.all([refreshApps(), ensureElearn()]); if (seq !== renderSeq) return; applicantHome(); }
+        else if (r === 'applicant') { showLoading(); await refreshApps(); if (seq !== renderSeq) return; applicantHome(); if (!ELEARN_LOADED) ensureElearn().then(() => { if (seq === renderSeq && location.hash === '#applicant') applicantHome(); }).catch(() => {}); }
         else if (r === 'new') { await ensureRoutes(false, true); if (seq !== renderSeq) return; applicationForm(); }
         else if (r === 'edit') { showLoading(); await Promise.all([loadApplication(currentId()), ensureRoutes(false, true)]); if (seq !== renderSeq) return; applicationForm(currentId()); }
         else if (r === 'admin') { showLoading(); await Promise.all([refreshApps(), ensureBudgets()]); if (seq !== renderSeq) return; adminList(); }
@@ -893,7 +897,7 @@
       }
       document.querySelectorAll('[data-flt]').forEach(b => b.onclick = () => { appFilter = b.dataset.flt; applicantHome(); });
       $('#newBtn').onclick = () => route('new');
-      $('#refreshApplicantBtn').onclick = () => route('applicant');
+      $('#refreshApplicantBtn').onclick = () => hardRefresh('applicant');
       bindApplicantEditButtons();
       bindApplicantDeleteButtons();
       bindPdfButtons();
@@ -1572,7 +1576,7 @@
       $('#tabRouteBtn').onclick = () => showTab('route');
       $('#tabFaBtn').onclick = () => showTab('fa');
       $('#tabElBtn').onclick = () => showTab('el');
-      $('#refreshAdminBtn').onclick = () => route('admin');
+      $('#refreshAdminBtn').onclick = () => hardRefresh('admin');
       draw();
       showTab(['kpi', 'budget', 'route', 'fa', 'el'].includes(sessionStorage.getItem('adminTab')) ? sessionStorage.getItem('adminTab') : 'apps');
     }
